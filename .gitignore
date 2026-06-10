@@ -1,0 +1,5 @@
+/data/
+/.idea/
+*.db
+*.db-wal
+*.db-shm
