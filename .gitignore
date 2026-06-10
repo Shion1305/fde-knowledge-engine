@@ -3,3 +3,6 @@
 *.db
 *.db-wal
 *.db-shm
+
+# Built Go binary (built with `go build -o fde-knowledge-engine`)
+/fde-knowledge-engine
