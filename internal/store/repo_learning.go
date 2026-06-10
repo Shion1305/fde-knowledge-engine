@@ -18,9 +18,9 @@ func (r *Repo) LogInteraction(ctx context.Context, in domain.InteractionInput) (
 	if !validOutcome(in.Outcome) {
 		return "", fmt.Errorf("%w: invalid outcome %q", domain.ErrValidation, in.Outcome)
 	}
-	occurred := in.OccurredAt
-	if strings.TrimSpace(occurred) == "" {
-		occurred = nowRFC3339()
+	var occurred any = in.OccurredAt
+	if strings.TrimSpace(in.OccurredAt) == "" {
+		occurred = now()
 	}
 	var id string
 	err := r.withTx(ctx, func(tx *sql.Tx) error {
@@ -29,7 +29,7 @@ func (r *Repo) LogInteraction(ctx context.Context, in domain.InteractionInput) (
 		}
 		if in.EmailID != "" {
 			var ec string
-			err := tx.QueryRowContext(ctx, `SELECT company_id FROM outreach_email WHERE id = ?`, in.EmailID).Scan(&ec)
+			err := tx.QueryRowContext(ctx, `SELECT company_id FROM outreach_email WHERE id = $1`, in.EmailID).Scan(&ec)
 			if err == sql.ErrNoRows {
 				return fmt.Errorf("%w: email %s not found", domain.ErrNotFound, in.EmailID)
 			}
@@ -47,14 +47,14 @@ func (r *Repo) LogInteraction(ctx context.Context, in domain.InteractionInput) (
 		id = domain.NewID()
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO interaction (id, company_id, email_id, kind, outcome, occurred_at, notes, raw, created_at)
-			VALUES (?,?,?,?,?,?,?,?,?)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 			id, in.CompanyID, nullStr(in.EmailID), in.Kind, in.Outcome, occurred,
-			nullStr(in.Notes), raw, nowRFC3339()); err != nil {
+			nullStr(in.Notes), raw, now()); err != nil {
 			return fmt.Errorf("insert interaction: %w", err)
 		}
 		for _, oppID := range in.OpportunityIDs {
 			var oc string
-			err := tx.QueryRowContext(ctx, `SELECT company_id FROM improvement_opportunity WHERE id = ?`, oppID).Scan(&oc)
+			err := tx.QueryRowContext(ctx, `SELECT company_id FROM improvement_opportunity WHERE id = $1`, oppID).Scan(&oc)
 			if err == sql.ErrNoRows {
 				return fmt.Errorf("%w: opportunity %s not found", domain.ErrNotFound, oppID)
 			}
@@ -65,7 +65,7 @@ func (r *Repo) LogInteraction(ctx context.Context, in domain.InteractionInput) (
 				return fmt.Errorf("%w: opportunity %s belongs to a different company", domain.ErrCrossCompany, oppID)
 			}
 			if _, err := tx.ExecContext(ctx, `
-				INSERT OR IGNORE INTO interaction_opportunity (interaction_id, opportunity_id) VALUES (?,?)`,
+				INSERT INTO interaction_opportunity (interaction_id, opportunity_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
 				id, oppID); err != nil {
 				return fmt.Errorf("link interaction opportunity: %w", err)
 			}
@@ -107,7 +107,7 @@ func (r *Repo) RollUpLessons(ctx context.Context, minSupport int) (int, error) {
 		// v_lesson_rollup already applies HAVING n>=3; re-filter for higher thresholds.
 		rows, err := tx.QueryContext(ctx, `
 			SELECT COALESCE(industry,''), COALESCE(region,''), COALESCE(workflow_type,''), landed, failed, n
-			FROM v_lesson_rollup WHERE n >= ?`, minSupport)
+			FROM v_lesson_rollup WHERE n >= $1`, minSupport)
 		if err != nil {
 			return fmt.Errorf("read v_lesson_rollup: %w", err)
 		}
@@ -129,7 +129,7 @@ func (r *Repo) RollUpLessons(ctx context.Context, minSupport int) (int, error) {
 			return err
 		}
 
-		now := nowRFC3339()
+		now := now()
 		for _, g := range groups {
 			polarity := "neutral"
 			switch {
@@ -145,13 +145,13 @@ func (r *Repo) RollUpLessons(ctx context.Context, minSupport int) (int, error) {
 			var existingID string
 			err := tx.QueryRowContext(ctx, `
 				SELECT id FROM lessons_learned
-				WHERE COALESCE(scope_industry,'') = ? AND COALESCE(scope_region,'') = ? AND COALESCE(scope_workflow_type,'') = ?`,
+				WHERE COALESCE(scope_industry,'') = $1 AND COALESCE(scope_region,'') = $2 AND COALESCE(scope_workflow_type,'') = $3`,
 				g.industry, g.region, g.wfType).Scan(&existingID)
 			if err == sql.ErrNoRows {
 				if _, err := tx.ExecContext(ctx, `
 					INSERT INTO lessons_learned
 						(id, scope_industry, scope_region, scope_workflow_type, lesson, polarity, support_count, last_seen_at, created_at, updated_at)
-					VALUES (?,?,?,?,?,?,?,?,?,?)`,
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 					domain.NewID(), nullStr(g.industry), nullStr(g.region), nullStr(g.wfType),
 					lessonText, polarity, g.n, now, now, now); err != nil {
 					return fmt.Errorf("insert lesson: %w", err)
@@ -160,8 +160,8 @@ func (r *Repo) RollUpLessons(ctx context.Context, minSupport int) (int, error) {
 				return err
 			} else {
 				if _, err := tx.ExecContext(ctx, `
-					UPDATE lessons_learned SET lesson = ?, polarity = ?, support_count = ?, last_seen_at = ?, updated_at = ?
-					WHERE id = ?`, lessonText, polarity, g.n, now, now, existingID); err != nil {
+					UPDATE lessons_learned SET lesson = $1, polarity = $2, support_count = $3, last_seen_at = $4, updated_at = $5
+					WHERE id = $6`, lessonText, polarity, g.n, now, now, existingID); err != nil {
 					return fmt.Errorf("update lesson: %w", err)
 				}
 			}

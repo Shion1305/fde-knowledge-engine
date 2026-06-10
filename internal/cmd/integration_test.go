@@ -3,12 +3,12 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 	"github.com/shion1305/fde-knowledge-engine/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/testsupport"
 )
 
 // seedChain builds company → facts → analysis → workflow/opp/solution →
@@ -63,20 +63,20 @@ func seedChain(t *testing.T, ctx context.Context, repo *store.Repo, corp, host, 
 }
 
 // runCmd executes the root command with args against the given DB, capturing output.
-func runCmd(t *testing.T, dbPath string, args ...string) (string, error) {
+func runCmd(t *testing.T, dsn string, args ...string) (string, error) {
 	t.Helper()
 	root := newRootCmd()
 	var buf bytes.Buffer
 	root.SetOut(&buf)
 	root.SetErr(&buf)
-	root.SetArgs(append([]string{"--db", dbPath}, args...))
+	root.SetArgs(append([]string{"--database-url", dsn}, args...))
 	err := root.Execute()
 	return buf.String(), err
 }
 
 func TestRenderEmailVerb(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "cli.db")
+	dbPath := testsupport.SchemaDSN(t)
 	db, err := store.Open(ctx, dbPath, store.Options{AutoMigrate: true})
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestRenderEmailVerb(t *testing.T) {
 	db2, _ := store.Open(ctx, dbPath, store.Options{AutoMigrate: false})
 	defer db2.Close()
 	var version int
-	if err := db2.SQL.QueryRowContext(ctx, `SELECT MAX(version) FROM outreach_email WHERE company_id=?`, companyID).Scan(&version); err != nil {
+	if err := db2.SQL.QueryRowContext(ctx, `SELECT MAX(version) FROM outreach_email WHERE company_id=$1`, companyID).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	if version != 1 {
@@ -128,7 +128,7 @@ func TestRenderEmailVerb(t *testing.T) {
 
 func TestRenderEmailMissingSender(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "cli2.db")
+	dbPath := testsupport.SchemaDSN(t)
 	db, _ := store.Open(ctx, dbPath, store.Options{AutoMigrate: true})
 	repo := store.NewRepo(db)
 	companyID, _, _ := seedChain(t, ctx, repo, "5555555555555", "https://cli.test", "株式会社CLIテスト造園")
@@ -143,7 +143,7 @@ func TestRenderEmailMissingSender(t *testing.T) {
 
 func TestLearningLoopVerbs(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "cli3.db")
+	dbPath := testsupport.SchemaDSN(t)
 	db, _ := store.Open(ctx, dbPath, store.Options{AutoMigrate: true})
 	repo := store.NewRepo(db)
 

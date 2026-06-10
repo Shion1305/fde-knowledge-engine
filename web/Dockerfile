@@ -1,18 +1,14 @@
 # syntax=docker/dockerfile:1
 
-# Multi-stage build for the Next.js web app. better-sqlite3 is a native addon,
-# so the build stage needs a C/C++ toolchain (python3, make, g++); the runtime
-# stage carries only the standalone server + traced node_modules (which include
-# the prebuilt better-sqlite3 binary and pg).
+# Multi-stage build for the Next.js web app. The only datasource is Postgres
+# (via pg, a pure-JS client), so no native toolchain is needed. The runtime
+# stage carries only the standalone server + traced node_modules.
 
-# ---- deps: install production-resolvable deps with the native toolchain ----
+# ---- deps: install build-resolvable deps ----
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json* ./
-# Full install (dev deps needed to build); better-sqlite3 compiles here.
+# Full install (dev deps needed to build).
 RUN npm ci
 
 # ---- build: compile the Next.js standalone output ----
@@ -31,16 +27,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# Default DB config — override at run time.
-#   DB_DRIVER=sqlite (default): mount the DB and set SQLITE_PATH
-#   DB_DRIVER=postgres: set DATABASE_URL (supports ...?sslnegotiate=direct)
-ENV DB_DRIVER=sqlite
-ENV SQLITE_PATH=/data/firm.db
+# The web app connects to Postgres via DATABASE_URL — the only datasource.
+# Provide it at run time (it carries credentials, so it is NOT baked into the
+# image): -e DATABASE_URL="postgresql://user:pass@host:5432/fde?sslnegotiate=direct"
 
 RUN groupadd --system --gid 1001 nodejs \
     && useradd --system --uid 1001 --gid nodejs nextjs
 
-# Standalone output: server.js + minimal node_modules (incl. native addons).
+# Standalone output: server.js + minimal traced node_modules.
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=build --chown=nextjs:nodejs /app/public ./public

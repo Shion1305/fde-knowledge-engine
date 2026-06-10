@@ -30,6 +30,7 @@ JOIN fact                f   ON f.id = efc.fact_id;
 -- フライホイール: interaction 結果を (industry, region, workflow_type) の一般化信号へ集計。
 -- roll_up_lessons がこれを読み lessons_learned に upsert。
 -- 集計キーは自由文 industry_norm でなく粗い閉 enum industry_group(§2.5, §9 D3)。
+-- 注: Postgres は HAVING で SELECT エイリアス(n)を参照できないため COUNT(*) を直接書く。
 CREATE VIEW v_lesson_rollup AS
 SELECT c.industry_group AS industry, c.prefecture AS region, w.workflow_type,
        SUM(CASE WHEN i.outcome='positive' THEN 1 ELSE 0 END) AS landed,
@@ -43,7 +44,7 @@ JOIN workflow                w ON w.id = o.workflow_id
 JOIN company                 c ON c.id = i.company_id
 WHERE i.outcome IN ('positive','negative')
 GROUP BY c.industry_group, c.prefecture, w.workflow_type
-HAVING n >= 3;        -- 支持がある時のみ一般化
+HAVING COUNT(*) >= 3;        -- 支持がある時のみ一般化
 -- +goose StatementEnd
 
 -- +goose Down

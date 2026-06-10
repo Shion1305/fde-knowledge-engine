@@ -6,11 +6,11 @@ CREATE TABLE pitch_kit (
     kind       TEXT NOT NULL CHECK (kind IN ('methodology','cta','signoff','opening','avoid')), -- 'avoid'=NG表現
     language   TEXT NOT NULL DEFAULT 'ja' CHECK (language IN ('ja','en')),
     body       TEXT NOT NULL CHECK (length(trim(body)) > 0),
-    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
 );
-CREATE UNIQUE INDEX ux_pitchkit_default ON pitch_kit(kind, language, is_default) WHERE is_default = 1;
+CREATE UNIQUE INDEX ux_pitchkit_default ON pitch_kit(kind, language, is_default) WHERE is_default;
 -- seed なし。内容は `pitch-kit set` CLI で人間が任意登録。
 -- +goose StatementEnd
 

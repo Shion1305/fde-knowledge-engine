@@ -22,28 +22,28 @@ func (r *Repo) SetSenderProfile(ctx context.Context, in domain.SenderProfile) er
 	}
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		if in.IsDefault {
-			if _, err := tx.ExecContext(ctx, `UPDATE sender_profile SET is_default = 0 WHERE is_default = 1 AND slug <> ?`, in.Slug); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE sender_profile SET is_default = FALSE WHERE is_default = TRUE AND slug <> $1`, in.Slug); err != nil {
 				return fmt.Errorf("clear default sender: %w", err)
 			}
 		}
-		now := nowRFC3339()
+		ts := now()
 		var existingID string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM sender_profile WHERE slug = ?`, in.Slug).Scan(&existingID)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM sender_profile WHERE slug = $1`, in.Slug).Scan(&existingID)
 		if errors.Is(err, sql.ErrNoRows) {
 			_, err = tx.ExecContext(ctx, `
 				INSERT INTO sender_profile (id, slug, sender_org, sender_name, sender_title, sender_contact, is_default, created_at, updated_at)
-				VALUES (?,?,?,?,?,?,?,?,?)`,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 				domain.NewID(), in.Slug, in.SenderOrg, in.SenderName, in.SenderTitle,
-				nullStr(in.SenderContact), b2i(in.IsDefault), now, now)
+				nullStr(in.SenderContact), in.IsDefault, ts, ts)
 			return wrapExec("insert sender_profile", err)
 		}
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-			UPDATE sender_profile SET sender_org=?, sender_name=?, sender_title=?, sender_contact=?, is_default=?, updated_at=?
-			WHERE id=?`,
-			in.SenderOrg, in.SenderName, in.SenderTitle, nullStr(in.SenderContact), b2i(in.IsDefault), now, existingID)
+			UPDATE sender_profile SET sender_org=$1, sender_name=$2, sender_title=$3, sender_contact=$4, is_default=$5, updated_at=$6
+			WHERE id=$7`,
+			in.SenderOrg, in.SenderName, in.SenderTitle, nullStr(in.SenderContact), in.IsDefault, ts, existingID)
 		return wrapExec("update sender_profile", err)
 	})
 }
@@ -53,9 +53,9 @@ func (r *Repo) GetSenderProfile(ctx context.Context, slug string) (*domain.Sende
 	var row *sql.Row
 	const cols = `id, slug, sender_org, sender_name, sender_title, COALESCE(sender_contact,''), is_default, created_at, updated_at`
 	if slug == "" {
-		row = r.db.QueryRowContext(ctx, `SELECT `+cols+` FROM sender_profile WHERE is_default = 1`)
+		row = r.db.QueryRowContext(ctx, `SELECT `+cols+` FROM sender_profile WHERE is_default = TRUE`)
 	} else {
-		row = r.db.QueryRowContext(ctx, `SELECT `+cols+` FROM sender_profile WHERE slug = ?`, slug)
+		row = r.db.QueryRowContext(ctx, `SELECT `+cols+` FROM sender_profile WHERE slug = $1`, slug)
 	}
 	p, err := scanSender(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -86,18 +86,13 @@ func (r *Repo) ListSenderProfiles(ctx context.Context) ([]domain.SenderProfile, 
 
 func scanSender(row interface{ Scan(...any) error }) (*domain.SenderProfile, error) {
 	var (
-		p                domain.SenderProfile
-		isDefault        int
-		contact          string
-		created, updated string
+		p       domain.SenderProfile
+		contact string
 	)
-	if err := row.Scan(&p.ID, &p.Slug, &p.SenderOrg, &p.SenderName, &p.SenderTitle, &contact, &isDefault, &created, &updated); err != nil {
+	if err := row.Scan(&p.ID, &p.Slug, &p.SenderOrg, &p.SenderName, &p.SenderTitle, &contact, &p.IsDefault, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, err
 	}
 	p.SenderContact = contact
-	p.IsDefault = i2b(isDefault)
-	p.CreatedAt = parseTime(created)
-	p.UpdatedAt = parseTime(updated)
 	return &p, nil
 }
 
@@ -119,27 +114,27 @@ func (r *Repo) SetPitchKit(ctx context.Context, in domain.PitchKit) error {
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		if in.IsDefault {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE pitch_kit SET is_default = 0 WHERE is_default = 1 AND kind = ? AND language = ? AND slug <> ?`,
+				`UPDATE pitch_kit SET is_default = FALSE WHERE is_default = TRUE AND kind = $1 AND language = $2 AND slug <> $3`,
 				in.Kind, lang, in.Slug); err != nil {
 				return fmt.Errorf("clear default pitch_kit: %w", err)
 			}
 		}
-		now := nowRFC3339()
+		ts := now()
 		var existingID string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM pitch_kit WHERE slug = ?`, in.Slug).Scan(&existingID)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM pitch_kit WHERE slug = $1`, in.Slug).Scan(&existingID)
 		if errors.Is(err, sql.ErrNoRows) {
 			_, err = tx.ExecContext(ctx, `
 				INSERT INTO pitch_kit (id, slug, kind, language, body, is_default, created_at, updated_at)
-				VALUES (?,?,?,?,?,?,?,?)`,
-				domain.NewID(), in.Slug, in.Kind, lang, in.Body, b2i(in.IsDefault), now, now)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+				domain.NewID(), in.Slug, in.Kind, lang, in.Body, in.IsDefault, ts, ts)
 			return wrapExec("insert pitch_kit", err)
 		}
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-			UPDATE pitch_kit SET kind=?, language=?, body=?, is_default=?, updated_at=? WHERE id=?`,
-			in.Kind, lang, in.Body, b2i(in.IsDefault), now, existingID)
+			UPDATE pitch_kit SET kind=$1, language=$2, body=$3, is_default=$4, updated_at=$5 WHERE id=$6`,
+			in.Kind, lang, in.Body, in.IsDefault, ts, existingID)
 		return wrapExec("update pitch_kit", err)
 	})
 }
@@ -155,17 +150,10 @@ func (r *Repo) ListPitchKits(ctx context.Context) ([]domain.PitchKit, error) {
 	defer rows.Close()
 	var out []domain.PitchKit
 	for rows.Next() {
-		var (
-			k                domain.PitchKit
-			isDefault        int
-			created, updated string
-		)
-		if err := rows.Scan(&k.ID, &k.Slug, &k.Kind, &k.Language, &k.Body, &isDefault, &created, &updated); err != nil {
+		var k domain.PitchKit
+		if err := rows.Scan(&k.ID, &k.Slug, &k.Kind, &k.Language, &k.Body, &k.IsDefault, &k.CreatedAt, &k.UpdatedAt); err != nil {
 			return nil, err
 		}
-		k.IsDefault = i2b(isDefault)
-		k.CreatedAt = parseTime(created)
-		k.UpdatedAt = parseTime(updated)
 		out = append(out, k)
 	}
 	return out, rows.Err()

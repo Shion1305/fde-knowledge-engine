@@ -3,18 +3,19 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/shion1305/fde-knowledge-engine/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/testsupport"
 )
 
-// newTestRepo opens a fresh migrated DB in a temp dir and returns a Repo.
+// newTestRepo opens a fresh migrated DB (its own Postgres schema) and returns a
+// Repo. Skips when FIRM_TEST_DATABASE_URL is unset.
 func newTestRepo(t *testing.T) (*Repo, context.Context) {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "test.db")
-	db, err := Open(ctx, path, Options{AutoMigrate: true})
+	dsn := testsupport.SchemaDSN(t)
+	db, err := Open(ctx, dsn, Options{AutoMigrate: true})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -208,7 +209,7 @@ func TestFactImmutable(t *testing.T) {
 	})
 	factID := res.FactIDs[0]
 	// Direct content UPDATE must be rejected by trg_fact_immutable.
-	_, err := r.db.ExecContext(ctx, `UPDATE fact SET claim = '資本金2000万円' WHERE id = ?`, factID)
+	_, err := r.db.ExecContext(ctx, `UPDATE fact SET claim = '資本金2000万円' WHERE id = $1`, factID)
 	if err == nil {
 		t.Fatal("expected fact mutation to be rejected by trigger")
 	}
@@ -221,13 +222,13 @@ func TestFactImmutable(t *testing.T) {
 		t.Fatalf("supersede: %v", err)
 	}
 	var supBy string
-	var oldCurrent int
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(superseded_by,''), is_current FROM fact WHERE id = ?`, factID).
+	var oldCurrent bool
+	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(superseded_by,''), is_current FROM fact WHERE id = $1`, factID).
 		Scan(&supBy, &oldCurrent); err != nil {
 		t.Fatal(err)
 	}
-	if supBy != newID || oldCurrent != 0 {
-		t.Errorf("supersede chain wrong: superseded_by=%q is_current=%d", supBy, oldCurrent)
+	if supBy != newID || oldCurrent {
+		t.Errorf("supersede chain wrong: superseded_by=%q is_current=%v", supBy, oldCurrent)
 	}
 }
 

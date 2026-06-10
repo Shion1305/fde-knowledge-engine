@@ -4,5 +4,11 @@
 *.db-wal
 *.db-shm
 
+# Local env files hold secrets (DATABASE_URL credentials); never commit them.
+# .env.example is the committed, credential-free template.
+.env
+.env.*
+!.env.example
+
 # Built Go binary (built with `go build -o fde-knowledge-engine`)
 /fde-knowledge-engine

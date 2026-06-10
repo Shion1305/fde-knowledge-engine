@@ -12,6 +12,7 @@ import (
 
 	"github.com/shion1305/fde-knowledge-engine/internal/research"
 	"github.com/shion1305/fde-knowledge-engine/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/testsupport"
 )
 
 // TestUserConfigUntouched proves the hard constraint (DESIGN.md §1): a live
@@ -47,14 +48,14 @@ func TestUserConfigUntouched(t *testing.T) {
 	// (which has no `serve` subcommand), so the agent's MCP server would never
 	// start. Build fde-knowledge-engine into a temp path and point the agent at that.
 	self := buildBinary(t)
-	dbPath := filepath.Join(t.TempDir(), "safety.db")
+	dbPath := testsupport.SchemaDSN(t)
 	req := research.RunRequest{
 		Prompt: `You are connected to an MCP server "fde-knowledge-engine". Call upsert_company once ` +
 			`with name="config safety probe", prefecture="東京都", identity_confidence=0.95, ` +
 			`industry_group="other". Then stop. No web research, no other tools.`,
 		ServerCommand:  self,
 		ServerArgs:     []string{"serve", "--agent-mode"},
-		ExtraServeArgs: []string{"--db", dbPath, "--log-level", "warn"},
+		ExtraServeArgs: []string{"--database-url", dbPath, "--log-level", "warn"},
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()

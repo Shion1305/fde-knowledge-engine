@@ -2,18 +2,19 @@ package mcpserver
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shion1305/fde-knowledge-engine/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/testsupport"
 )
 
-// connect spins up an in-memory MCP client/server pair backed by a fresh DB.
+// connect spins up an in-memory MCP client/server pair backed by a fresh DB
+// (its own Postgres schema). Skips when FIRM_TEST_DATABASE_URL is unset.
 func connect(t *testing.T, opts Options) (*mcp.ClientSession, context.Context) {
 	t.Helper()
 	ctx := context.Background()
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "mcp.db"), store.Options{AutoMigrate: true})
+	db, err := store.Open(ctx, testsupport.SchemaDSN(t), store.Options{AutoMigrate: true})
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

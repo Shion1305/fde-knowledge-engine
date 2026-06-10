@@ -25,7 +25,7 @@ func newMigrateCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					cmd.Printf("migrated up: version %d (%s)\n", v, db.Path)
+					cmd.Printf("migrated up: version %d (%s)\n", v, db.Redacted())
 					return nil
 				})
 			},
@@ -42,7 +42,7 @@ func newMigrateCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					cmd.Printf("migrated down: version %d (%s)\n", v, db.Path)
+					cmd.Printf("migrated down: version %d (%s)\n", v, db.Redacted())
 					return nil
 				})
 			},
@@ -56,7 +56,7 @@ func newMigrateCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					cmd.Printf("version: %d (%s)\n", v, db.Path)
+					cmd.Printf("version: %d (%s)\n", v, db.Redacted())
 					return nil
 				})
 			},
@@ -68,7 +68,7 @@ func newMigrateCmd() *cobra.Command {
 // withDB opens the database WITHOUT auto-migrating (migrate verbs control
 // migration explicitly) and passes it to fn, closing afterward.
 func withDB(ctx context.Context, fn func(context.Context, *store.DB) error) error {
-	db, err := store.Open(ctx, cfg.DBPath, store.Options{AutoMigrate: false})
+	db, err := store.Open(ctx, cfg.DatabaseURL, store.Options{AutoMigrate: false})
 	if err != nil {
 		return err
 	}

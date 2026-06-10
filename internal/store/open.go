@@ -1,6 +1,7 @@
-// Package store implements the domain.Repository over SQLite (modernc.org,
-// pure-Go, no CGO). It owns DB connection setup, embedded migrations, and the
-// row<->domain mapping. Postgres is a future seam: only this package changes.
+// Package store implements the domain.Repository over PostgreSQL (jackc/pgx via
+// the database/sql stdlib adapter). It owns DB connection setup, embedded
+// migrations, and the row<->domain mapping. The repository layer is the only
+// place the SQL dialect lives (DESIGN.md §11).
 package store
 
 import (
@@ -8,13 +9,13 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
+	"net/url"
+	"time"
 
 	"github.com/pressly/goose/v3"
 	"github.com/shion1305/fde-knowledge-engine/internal/migrations"
 
-	_ "modernc.org/sqlite" // pure-Go SQLite driver registered as "sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib" // pgx driver registered as "pgx"
 )
 
 // Options configures how the database is opened.
@@ -25,44 +26,37 @@ type Options struct {
 	AutoMigrate bool
 }
 
-// DB wraps the *sql.DB plus the path it was opened from. SQLite is a single
-// writer: SetMaxOpenConns(1) serializes all access through one connection.
+// DB wraps the *sql.DB plus the DSN it was opened from. Unlike SQLite, Postgres
+// supports concurrent connections, so the pool is not pinned to one connection.
 type DB struct {
-	SQL  *sql.DB
-	Path string
+	SQL *sql.DB
+	DSN string
 }
 
-// Open opens (creating the parent directory if needed) the SQLite database at
-// path with FK enforcement, WAL, and a busy timeout, then optionally migrates.
-func Open(ctx context.Context, path string, opts Options) (*DB, error) {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("create db dir %q: %w", dir, err)
-		}
+// Open connects to the Postgres database at databaseURL (a postgres:// /
+// postgresql:// DSN, e.g. with sslnegotiation=direct), then optionally migrates.
+// pgx parses sslnegotiation/ALPN natively, so direct-TLS just works.
+func Open(ctx context.Context, databaseURL string, opts Options) (*DB, error) {
+	if databaseURL == "" {
+		return nil, fmt.Errorf("DATABASE_URL is empty: a Postgres connection string is required")
 	}
 
-	// modernc.org/sqlite accepts PRAGMAs as _pragma query params. FK must be ON
-	// per connection; WAL improves concurrent readers; busy_timeout lets a
-	// blocked writer wait instead of failing immediately (DESIGN.md §7).
-	dsn := path +
-		"?_pragma=foreign_keys(1)" +
-		"&_pragma=journal_mode(WAL)" +
-		"&_pragma=busy_timeout(5000)"
-
-	sqlDB, err := sql.Open("sqlite", dsn)
+	sqlDB, err := sql.Open("pgx", databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("open sqlite %q: %w", path, err)
+		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	// Single writer process: serialize all access through one connection so the
-	// per-connection PRAGMAs always apply and writes never contend in-process.
-	sqlDB.SetMaxOpenConns(1)
+	// A modest pool: the CLI is low-concurrency, but goose + serve + reads can
+	// overlap. Cap lifetime so a long-lived process recycles connections.
+	sqlDB.SetMaxOpenConns(10)
+	sqlDB.SetMaxIdleConns(5)
+	sqlDB.SetConnMaxLifetime(30 * time.Minute)
 
 	if err := sqlDB.PingContext(ctx); err != nil {
 		sqlDB.Close()
-		return nil, fmt.Errorf("ping sqlite %q: %w", path, err)
+		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
 
-	db := &DB{SQL: sqlDB, Path: path}
+	db := &DB{SQL: sqlDB, DSN: databaseURL}
 	if opts.AutoMigrate {
 		if err := MigrateUp(ctx, sqlDB); err != nil {
 			sqlDB.Close()
@@ -75,14 +69,28 @@ func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 // Close closes the underlying database.
 func (db *DB) Close() error { return db.SQL.Close() }
 
-// provider builds a goose Provider rooted at the embedded SQLite migration dir.
-// Global registry is disabled so multiple providers (e.g. in tests) don't clash.
+// Redacted returns the DSN with any password stripped, safe for logs/output.
+func (db *DB) Redacted() string { return RedactDSN(db.DSN) }
+
+// RedactDSN strips the password from a Postgres DSN so it is safe to log/print.
+// Falls back to a generic label if the DSN does not parse as a URL.
+func RedactDSN(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return "postgres"
+	}
+	return u.Redacted() // masks the password as xxxxx
+}
+
+// provider builds a goose Provider rooted at the embedded Postgres migration
+// dir. Global registry is disabled so multiple providers (e.g. in tests) don't
+// clash.
 func provider(db *sql.DB) (*goose.Provider, error) {
-	sub, err := fs.Sub(migrations.FS, migrations.SQLiteDir)
+	sub, err := fs.Sub(migrations.FS, migrations.PostgresDir)
 	if err != nil {
 		return nil, fmt.Errorf("sub migrations fs: %w", err)
 	}
-	return goose.NewProvider(goose.DialectSQLite3, db, sub,
+	return goose.NewProvider(goose.DialectPostgres, db, sub,
 		goose.WithDisableGlobalRegistry(true))
 }
 

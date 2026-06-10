@@ -10,26 +10,12 @@ import (
 	"time"
 )
 
-// nowRFC3339 returns the current time as an RFC3339 UTC string. Timestamps are
-// generated in Go (never strftime) so they are identical across SQLite/Postgres
-// and cast cleanly to timestamptz (DESIGN.md §4 規約).
-func nowRFC3339() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+// now returns the current time in UTC. Timestamps are generated in Go and bound
+// directly to timestamptz columns via pgx (DESIGN.md §4 規約).
+func now() time.Time { return time.Now().UTC() }
 
-// parseTime parses an RFC3339(Nano) string back to time.Time; zero on failure.
-func parseTime(s string) time.Time {
-	if s == "" {
-		return time.Time{}
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t
-		}
-	}
-	return time.Time{}
-}
-
-// marshalJSON serializes v to a compact JSON string suitable for a TEXT column
-// guarded by a json_valid() CHECK. nil slices/maps become "[]"/"{}".
+// marshalJSON serializes v to a compact JSON string. pgx accepts a string for a
+// jsonb parameter. nil slices/maps become "[]"/"{}".
 func marshalJSONArray(v []string) (string, error) {
 	if v == nil {
 		v = []string{}

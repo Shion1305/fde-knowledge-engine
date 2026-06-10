@@ -28,7 +28,7 @@ func (r *Repo) SaveFacts(ctx context.Context, companyID string, facts []domain.F
 		if _, err := getCompany(ctx, tx, companyID); err != nil {
 			return err // ErrNotFound if company missing
 		}
-		now := nowRFC3339()
+		now := now()
 		for i, f := range facts {
 			if msg := validateFact(f); msg != "" {
 				res.ItemErrors[i] = msg
@@ -47,7 +47,7 @@ func (r *Repo) SaveFacts(ctx context.Context, companyID string, facts []domain.F
 				INSERT INTO fact
 					(id, company_id, category, claim, value, source_url, source_kind,
 					 confidence, observed_at, is_current, created_at)
-				VALUES (?,?,?,?,?,?,?,?,?,1,?)`,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10)`,
 				id, companyID, f.Category, f.Claim, nullStr(f.Value), f.SourceURL, kind,
 				conf, nullStr(f.ObservedAt), now)
 			if err != nil {
@@ -105,8 +105,8 @@ func (r *Repo) SupersedeFact(ctx context.Context, oldFactID string, newFact doma
 	var newID string
 	err := r.withTx(ctx, func(tx *sql.Tx) error {
 		var companyID string
-		var isCurrent int
-		err := tx.QueryRowContext(ctx, `SELECT company_id, is_current FROM fact WHERE id = ?`, oldFactID).
+		var isCurrent bool
+		err := tx.QueryRowContext(ctx, `SELECT company_id, is_current FROM fact WHERE id = $1`, oldFactID).
 			Scan(&companyID, &isCurrent)
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("%w: old fact %s", domain.ErrNotFound, oldFactID)
@@ -114,7 +114,7 @@ func (r *Repo) SupersedeFact(ctx context.Context, oldFactID string, newFact doma
 		if err != nil {
 			return err
 		}
-		now := nowRFC3339()
+		now := now()
 		newID = domain.NewID()
 		kind := newFact.SourceKind
 		if kind == "" {
@@ -128,14 +128,14 @@ func (r *Repo) SupersedeFact(ctx context.Context, oldFactID string, newFact doma
 			INSERT INTO fact
 				(id, company_id, category, claim, value, source_url, source_kind,
 				 confidence, observed_at, is_current, created_at)
-			VALUES (?,?,?,?,?,?,?,?,?,1,?)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10)`,
 			newID, companyID, newFact.Category, newFact.Claim, nullStr(newFact.Value),
 			newFact.SourceURL, kind, conf, nullStr(newFact.ObservedAt), now); err != nil {
 			return fmt.Errorf("insert superseding fact: %w", err)
 		}
 		// Only bookkeeping columns change on the old row (trigger-safe).
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE fact SET superseded_by = ?, is_current = 0 WHERE id = ?`, newID, oldFactID); err != nil {
+			`UPDATE fact SET superseded_by = $1, is_current = FALSE WHERE id = $2`, newID, oldFactID); err != nil {
 			return fmt.Errorf("mark old fact superseded: %w", err)
 		}
 		return syncRepresentativeMirror(ctx, tx, companyID)
@@ -154,16 +154,16 @@ func syncRepresentativeMirror(ctx context.Context, tx *sql.Tx, companyID string)
 	// employee_count: parse the strongest current employee_count fact's value/claim.
 	if v, ok := strongestFactValue(ctx, tx, companyID, "employee_count"); ok {
 		if n := firstInt(v); n > 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE company SET employee_count = ?, updated_at = ? WHERE id = ?`,
-				n, nowRFC3339(), companyID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE company SET employee_count = $1, updated_at = $2 WHERE id = $3`,
+				n, now(), companyID); err != nil {
 				return fmt.Errorf("sync employee_count mirror: %w", err)
 			}
 		}
 	}
 	// representative: take the strongest current representative fact's claim/value.
 	if v, ok := strongestFactValue(ctx, tx, companyID, "representative"); ok && strings.TrimSpace(v) != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE company SET representative = ?, updated_at = ? WHERE id = ?`,
-			strings.TrimSpace(v), nowRFC3339(), companyID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE company SET representative = $1, updated_at = $2 WHERE id = $3`,
+			strings.TrimSpace(v), now(), companyID); err != nil {
 			return fmt.Errorf("sync representative mirror: %w", err)
 		}
 	}
@@ -176,7 +176,7 @@ func strongestFactValue(ctx context.Context, tx *sql.Tx, companyID, category str
 	var value, claim sql.NullString
 	err := tx.QueryRowContext(ctx, `
 		SELECT value, claim FROM fact
-		WHERE company_id = ? AND category = ? AND is_current = 1
+		WHERE company_id = $1 AND category = $2 AND is_current = TRUE
 		ORDER BY confidence DESC, COALESCE(observed_at,'') DESC, created_at DESC
 		LIMIT 1`, companyID, category).Scan(&value, &claim)
 	if err != nil {

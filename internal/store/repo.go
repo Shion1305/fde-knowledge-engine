@@ -6,8 +6,8 @@ import (
 	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
-// Repo implements domain.Repository over SQLite. All access goes through the
-// single *sql.DB opened with SetMaxOpenConns(1) (single writer).
+// Repo implements domain.Repository over PostgreSQL. All access goes through the
+// pooled *sql.DB (Postgres handles concurrent connections natively).
 type Repo struct {
 	db *sql.DB
 }
@@ -20,14 +20,3 @@ var (
 	_ domain.Repository = (*Repo)(nil)
 	_ domain.Similarity = (*Repo)(nil)
 )
-
-// b2i converts a bool to the INTEGER 0/1 the schema uses for booleans.
-func b2i(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-// i2b converts an INTEGER 0/1 to bool.
-func i2b(i int) bool { return i != 0 }

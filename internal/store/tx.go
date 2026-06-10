@@ -3,17 +3,18 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // withTx runs fn inside a transaction, committing on success and rolling back
-// on error or panic. SQLITE_BUSY is retried once: with SetMaxOpenConns(1) and a
-// busy_timeout this is rare, but a single retry covers a lost race cleanly
-// (DESIGN.md §7 SQLite 並行性).
+// on error or panic. A transient serialization/deadlock failure is retried once
+// (rare under the CLI's low concurrency, but a clean cover for a lost race).
 func (r *Repo) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	err := r.runTx(ctx, fn)
-	if err != nil && isBusy(err) {
+	if err != nil && isRetryable(err) {
 		return r.runTx(ctx, fn)
 	}
 	return err
@@ -42,15 +43,15 @@ func (r *Repo) runTx(ctx context.Context, fn func(*sql.Tx) error) (err error) {
 	return nil
 }
 
-// isBusy reports whether err is a SQLITE_BUSY/locked condition. modernc.org/
-// sqlite surfaces these in the error text; matching on the well-known substrings
-// avoids a hard dependency on the driver's internal error type.
-func isBusy(err error) bool {
+// isRetryable reports whether err is a transient Postgres condition worth a
+// single retry: serialization_failure (40001) or deadlock_detected (40P01).
+func isRetryable(err error) bool {
 	if err == nil {
 		return false
 	}
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "database is locked") ||
-		strings.Contains(s, "sqlite_busy") ||
-		strings.Contains(s, "(5)") // SQLITE_BUSY result code
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "40001" || pgErr.Code == "40P01"
+	}
+	return false
 }

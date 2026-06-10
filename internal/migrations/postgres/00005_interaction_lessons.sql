@@ -6,10 +6,10 @@ CREATE TABLE interaction (
     email_id    TEXT REFERENCES outreach_email(id) ON DELETE RESTRICT,  -- 送った下書き
     kind        TEXT NOT NULL CHECK (kind IN ('sent','opened','replied','meeting','call','won','lost','no_response')),
     outcome     TEXT NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending','positive','neutral','negative')),
-    occurred_at TEXT NOT NULL,                  -- 人間記録の実時刻
+    occurred_at TIMESTAMPTZ NOT NULL,                  -- 人間記録の実時刻
     notes       TEXT,
-    raw         TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(raw)),
-    created_at  TEXT NOT NULL
+    raw         JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX ix_interaction_company ON interaction(company_id);
 CREATE INDEX ix_interaction_email   ON interaction(email_id);
@@ -32,9 +32,9 @@ CREATE TABLE lessons_learned (
     polarity              TEXT NOT NULL CHECK (polarity IN ('what_landed','what_failed','neutral')),
     support_count         INTEGER NOT NULL DEFAULT 1 CHECK (support_count > 0),
     source_interaction_id TEXT REFERENCES interaction(id) ON DELETE SET NULL,
-    last_seen_at          TEXT NOT NULL,
-    created_at            TEXT NOT NULL,
-    updated_at            TEXT NOT NULL
+    last_seen_at          TIMESTAMPTZ NOT NULL,
+    created_at            TIMESTAMPTZ NOT NULL,
+    updated_at            TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX ix_lessons_scope ON lessons_learned(scope_industry, scope_region, scope_workflow_type);
 -- +goose StatementEnd

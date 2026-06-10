@@ -9,12 +9,12 @@ import type {
   LessonRollup,
 } from "./types";
 
-// DataSource is the persistence seam for the web app. The SQLite implementation
-// reads the Go-managed DB today; a Postgres implementation (with direct TLS for
-// sslnegotiate=direct) is selected by DB_DRIVER. All methods are read-only — the
-// viz layer never mutates the knowledge base.
+// DataSource is the persistence seam for the web app. The only implementation
+// is Postgres (with direct TLS for sslnegotiate=direct), constructed from
+// DATABASE_URL. All methods are read-only — the viz layer never mutates the
+// knowledge base.
 export interface DataSource {
-  readonly driver: "sqlite" | "postgres";
+  readonly driver: "postgres";
 
   listCompanies(filter: CompanyFilter): Promise<Company[]>;
   getCompanyDetail(id: string): Promise<CompanyDetail | null>;

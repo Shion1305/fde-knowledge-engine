@@ -21,7 +21,7 @@ func newServeCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Auto-migrate on startup: the agent launches serve non-interactively
 			// and cannot run goose by hand (DESIGN.md §7).
-			db, err := store.Open(cmd.Context(), cfg.DBPath, store.Options{AutoMigrate: !cfg.NoAutoMigrate})
+			db, err := store.Open(cmd.Context(), cfg.DatabaseURL, store.Options{AutoMigrate: !cfg.NoAutoMigrate})
 			if err != nil {
 				return err
 			}
@@ -42,7 +42,7 @@ func newServeCmd() *cobra.Command {
 
 // withRepo opens the DB (auto-migrating unless disabled) and runs fn with a repo.
 func withRepo(ctx context.Context, fn func(context.Context, *store.Repo) error) error {
-	db, err := store.Open(ctx, cfg.DBPath, store.Options{AutoMigrate: !cfg.NoAutoMigrate})
+	db, err := store.Open(ctx, cfg.DatabaseURL, store.Options{AutoMigrate: !cfg.NoAutoMigrate})
 	if err != nil {
 		return err
 	}

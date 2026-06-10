@@ -55,7 +55,7 @@ func runResearch(ctx context.Context, cmd *cobra.Command, freeText string, dryRu
 	// The agent launches the MCP server in agent-mode (learning tools withheld),
 	// pointed at the same DB and log level the CLI uses.
 	serveArgs := []string{"serve", "--agent-mode"}
-	extra := []string{"--db", cfg.DBPath, "--log-level", cfg.LogLevel}
+	extra := []string{"--database-url", cfg.DatabaseURL, "--log-level", cfg.LogLevel}
 	if cfg.NoAutoMigrate {
 		extra = append(extra, "--no-auto-migrate")
 	}
@@ -83,7 +83,7 @@ func runResearch(ctx context.Context, cmd *cobra.Command, freeText string, dryRu
 		return err
 	}
 
-	cmd.Printf("researching with %s (db: %s)…\n", cfg.Engine, cfg.DBPath)
+	cmd.Printf("researching with %s (db: %s)…\n", cfg.Engine, store.RedactDSN(cfg.DatabaseURL))
 	onEvent := func(ev research.ResearchEvent) {
 		switch ev.Kind {
 		case research.EventToolCall:

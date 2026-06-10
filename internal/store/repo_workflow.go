@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
@@ -14,7 +15,7 @@ import (
 // this to validate input and to inject the current vocabulary into the prompt).
 func (r *Repo) ActiveWorkflowTypes(ctx context.Context) ([]domain.WorkflowType, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT code, label, wf_group, is_active FROM workflow_type WHERE is_active = 1 ORDER BY wf_group, code`)
+		`SELECT code, label, wf_group, is_active FROM workflow_type WHERE is_active = TRUE ORDER BY wf_group, code`)
 	if err != nil {
 		return nil, err
 	}
@@ -22,11 +23,9 @@ func (r *Repo) ActiveWorkflowTypes(ctx context.Context) ([]domain.WorkflowType, 
 	var out []domain.WorkflowType
 	for rows.Next() {
 		var wt domain.WorkflowType
-		var active int
-		if err := rows.Scan(&wt.Code, &wt.Label, &wt.WFGroup, &active); err != nil {
+		if err := rows.Scan(&wt.Code, &wt.Label, &wt.WFGroup, &wt.IsActive); err != nil {
 			return nil, err
 		}
-		wt.IsActive = i2b(active)
 		out = append(out, wt)
 	}
 	return out, rows.Err()
@@ -59,7 +58,7 @@ func (r *Repo) SaveWorkflowOpportunities(ctx context.Context, in domain.SaveWork
 		if err != nil {
 			return err
 		}
-		now := nowRFC3339()
+		now := now()
 
 		for wi, wf := range in.Workflows {
 			if strings.TrimSpace(wf.Name) == "" {
@@ -102,7 +101,7 @@ func (r *Repo) SaveWorkflowOpportunities(ctx context.Context, in domain.SaveWork
 				if _, err := tx.ExecContext(ctx, `
 					INSERT INTO improvement_opportunity
 						(id, workflow_id, company_id, title, rationale, impact, confidence, feasibility, created_at, updated_at)
-					VALUES (?,?,?,?,?,?,?,?,?,?)`,
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 					oppID, workflowID, in.CompanyID, op.Title, op.Rationale,
 					op.Impact, op.Confidence, op.Feasibility, now, now); err != nil {
 					return fmt.Errorf("insert opportunity %q: %w", op.Title, err)
@@ -119,7 +118,7 @@ func (r *Repo) SaveWorkflowOpportunities(ctx context.Context, in domain.SaveWork
 				if _, err := tx.ExecContext(ctx, `
 					INSERT INTO proposed_solution
 						(id, opportunity_id, headline, detail, components, tech_stack, est_effort, created_at)
-					VALUES (?,?,?,?,?,?,?,?)`,
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 					domain.NewID(), oppID, op.Solution.Headline, op.Solution.Detail,
 					comps, stack, nullStr(op.Solution.EstEffort), now); err != nil {
 					return fmt.Errorf("insert solution for %q: %w", op.Title, err)
@@ -127,8 +126,8 @@ func (r *Repo) SaveWorkflowOpportunities(ctx context.Context, in domain.SaveWork
 				// Evidence links.
 				for _, fid := range op.EvidenceFactIDs {
 					if _, err := tx.ExecContext(ctx, `
-						INSERT OR IGNORE INTO opportunity_evidence (opportunity_id, fact_id, created_at)
-						VALUES (?,?,?)`, oppID, fid, now); err != nil {
+						INSERT INTO opportunity_evidence (opportunity_id, fact_id, created_at)
+						VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, oppID, fid, now); err != nil {
 						return fmt.Errorf("insert evidence: %w", err)
 					}
 				}
@@ -147,18 +146,18 @@ func (r *Repo) SaveWorkflowOpportunities(ctx context.Context, in domain.SaveWork
 
 // upsertWorkflow finds an active workflow by (company, type, name_norm) or
 // inserts a new one, returning its id.
-func upsertWorkflow(ctx context.Context, tx *sql.Tx, companyID string, wf domain.WorkflowInput, scope, now string) (string, error) {
+func upsertWorkflow(ctx context.Context, tx *sql.Tx, companyID string, wf domain.WorkflowInput, scope string, now time.Time) (string, error) {
 	nameNorm := normalizeName(wf.Name)
 	var id string
 	err := tx.QueryRowContext(ctx, `
 		SELECT id FROM workflow
-		WHERE company_id = ? AND workflow_type = ? AND name_norm = ? AND is_active = 1`,
+		WHERE company_id = $1 AND workflow_type = $2 AND name_norm = $3 AND is_active = TRUE`,
 		companyID, wf.WorkflowType, nameNorm).Scan(&id)
 	if err == nil {
 		// Refresh mutable fields.
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE workflow SET scope = ?, description = ?, current_state = ?, updated_at = ?
-			WHERE id = ?`, scope, wf.Description, nullStr(wf.CurrentState), now, id); err != nil {
+			UPDATE workflow SET scope = $1, description = $2, current_state = $3, updated_at = $4
+			WHERE id = $5`, scope, wf.Description, nullStr(wf.CurrentState), now, id); err != nil {
 			return "", fmt.Errorf("update workflow %q: %w", wf.Name, err)
 		}
 		return id, nil
@@ -170,7 +169,7 @@ func upsertWorkflow(ctx context.Context, tx *sql.Tx, companyID string, wf domain
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO workflow
 			(id, company_id, name, name_norm, workflow_type, scope, description, current_state, is_active, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,1,?,?)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,$9,$10)`,
 		id, companyID, wf.Name, nameNorm, wf.WorkflowType, scope, wf.Description,
 		nullStr(wf.CurrentState), now, now); err != nil {
 		return "", fmt.Errorf("insert workflow %q: %w", wf.Name, err)
@@ -226,7 +225,7 @@ func computePriority(impact, confidence, feasibility int) int {
 
 // activeTypeSet returns the set of active workflow_type codes.
 func activeTypeSet(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT code FROM workflow_type WHERE is_active = 1`)
+	rows, err := tx.QueryContext(ctx, `SELECT code FROM workflow_type WHERE is_active = TRUE`)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +244,7 @@ func activeTypeSet(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
 // companyFactSet returns the set of fact ids belonging to a company (any
 // version — evidence may cite a superseded fact).
 func companyFactSet(ctx context.Context, tx *sql.Tx, companyID string) (map[string]bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM fact WHERE company_id = ?`, companyID)
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM fact WHERE company_id = $1`, companyID)
 	if err != nil {
 		return nil, err
 	}

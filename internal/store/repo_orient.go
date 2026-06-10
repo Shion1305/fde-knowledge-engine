@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/shion1305/fde-knowledge-engine/internal/domain"
@@ -51,7 +52,7 @@ func listWorkflows(ctx context.Context, q queryer, companyID string) ([]domain.W
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, company_id, name, name_norm, workflow_type, scope, description,
 		       COALESCE(current_state,''), is_active, created_at, updated_at
-		FROM workflow WHERE company_id = ? AND is_active = 1 ORDER BY created_at`, companyID)
+		FROM workflow WHERE company_id = $1 AND is_active = TRUE ORDER BY created_at`, companyID)
 	if err != nil {
 		return nil, err
 	}
@@ -59,15 +60,10 @@ func listWorkflows(ctx context.Context, q queryer, companyID string) ([]domain.W
 	var out []domain.Workflow
 	for rows.Next() {
 		var w domain.Workflow
-		var active int
-		var created, updated string
 		if err := rows.Scan(&w.ID, &w.CompanyID, &w.Name, &w.NameNorm, &w.WorkflowType,
-			&w.Scope, &w.Description, &w.CurrentState, &active, &created, &updated); err != nil {
+			&w.Scope, &w.Description, &w.CurrentState, &w.IsActive, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, err
 		}
-		w.IsActive = i2b(active)
-		w.CreatedAt = parseTime(created)
-		w.UpdatedAt = parseTime(updated)
 		out = append(out, w)
 	}
 	return out, rows.Err()
@@ -77,7 +73,7 @@ func listOpportunities(ctx context.Context, q queryer, companyID string) ([]doma
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, workflow_id, company_id, title, rationale, impact, confidence,
 		       feasibility, priority, status, created_at, updated_at
-		FROM improvement_opportunity WHERE company_id = ? ORDER BY priority DESC, created_at`, companyID)
+		FROM improvement_opportunity WHERE company_id = $1 ORDER BY priority DESC, created_at`, companyID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,13 +81,10 @@ func listOpportunities(ctx context.Context, q queryer, companyID string) ([]doma
 	var out []domain.Opportunity
 	for rows.Next() {
 		var o domain.Opportunity
-		var created, updated string
 		if err := rows.Scan(&o.ID, &o.WorkflowID, &o.CompanyID, &o.Title, &o.Rationale,
-			&o.Impact, &o.Confidence, &o.Feasibility, &o.Priority, &o.Status, &created, &updated); err != nil {
+			&o.Impact, &o.Confidence, &o.Feasibility, &o.Priority, &o.Status, &o.CreatedAt, &o.UpdatedAt); err != nil {
 			return nil, err
 		}
-		o.CreatedAt = parseTime(created)
-		o.UpdatedAt = parseTime(updated)
 		out = append(out, o)
 	}
 	return out, rows.Err()
@@ -103,7 +96,7 @@ func listSolutions(ctx context.Context, q queryer, companyID string) ([]domain.S
 		       COALESCE(s.est_effort,''), s.created_at
 		FROM proposed_solution s
 		JOIN improvement_opportunity o ON o.id = s.opportunity_id
-		WHERE o.company_id = ?`, companyID)
+		WHERE o.company_id = $1`, companyID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,11 +104,10 @@ func listSolutions(ctx context.Context, q queryer, companyID string) ([]domain.S
 	var out []domain.Solution
 	for rows.Next() {
 		var s domain.Solution
-		var comps, stack, created string
-		if err := rows.Scan(&s.ID, &s.OpportunityID, &s.Headline, &s.Detail, &comps, &stack, &s.EstEffort, &created); err != nil {
+		var comps, stack string
+		if err := rows.Scan(&s.ID, &s.OpportunityID, &s.Headline, &s.Detail, &comps, &stack, &s.EstEffort, &s.CreatedAt); err != nil {
 			return nil, err
 		}
-		s.CreatedAt = parseTime(created)
 		if s.Components, err = unmarshalJSONArray(comps); err != nil {
 			return nil, err
 		}
@@ -130,7 +122,7 @@ func listSolutions(ctx context.Context, q queryer, companyID string) ([]domain.S
 func listRecentInteractions(ctx context.Context, q queryer, companyID string, limit int) ([]domain.Interaction, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, company_id, COALESCE(email_id,''), kind, outcome, occurred_at, COALESCE(notes,''), raw, created_at
-		FROM interaction WHERE company_id = ? ORDER BY occurred_at DESC LIMIT ?`, companyID, limit)
+		FROM interaction WHERE company_id = $1 ORDER BY occurred_at DESC LIMIT $2`, companyID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -138,12 +130,10 @@ func listRecentInteractions(ctx context.Context, q queryer, companyID string, li
 	var out []domain.Interaction
 	for rows.Next() {
 		var in domain.Interaction
-		var occurred, created, raw string
-		if err := rows.Scan(&in.ID, &in.CompanyID, &in.EmailID, &in.Kind, &in.Outcome, &occurred, &in.Notes, &raw, &created); err != nil {
+		var raw string
+		if err := rows.Scan(&in.ID, &in.CompanyID, &in.EmailID, &in.Kind, &in.Outcome, &in.OccurredAt, &in.Notes, &raw, &in.CreatedAt); err != nil {
 			return nil, err
 		}
-		in.OccurredAt = parseTime(occurred)
-		in.CreatedAt = parseTime(created)
 		if in.Raw, err = unmarshalJSONObject(raw); err != nil {
 			return nil, err
 		}
@@ -167,17 +157,19 @@ func (r *Repo) Similar(ctx context.Context, q domain.SimilarQuery) ([]domain.Sim
 	var (
 		where []string
 		args  []any
+		n     int
 	)
+	ph := func() string { n++; return fmt.Sprintf("$%d", n) }
 	if q.Industry != "" {
-		where = append(where, "c.industry_group = ?")
+		where = append(where, "c.industry_group = "+ph())
 		args = append(args, q.Industry)
 	}
 	if q.Prefecture != "" {
-		where = append(where, "c.prefecture = ?")
+		where = append(where, "c.prefecture = "+ph())
 		args = append(args, q.Prefecture)
 	}
 	if q.WorkflowType != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM workflow w WHERE w.company_id = c.id AND w.workflow_type = ?)")
+		where = append(where, "EXISTS (SELECT 1 FROM workflow w WHERE w.company_id = c.id AND w.workflow_type = "+ph()+")")
 		args = append(args, q.WorkflowType)
 	}
 	sqlStr := `
@@ -187,7 +179,7 @@ func (r *Repo) Similar(ctx context.Context, q domain.SimilarQuery) ([]domain.Sim
 	if len(where) > 0 {
 		sqlStr += " WHERE " + strings.Join(where, " AND ")
 	}
-	sqlStr += " ORDER BY c.updated_at DESC LIMIT ?"
+	sqlStr += " ORDER BY c.updated_at DESC LIMIT " + ph()
 	args = append(args, limit)
 
 	rows, err := r.db.QueryContext(ctx, sqlStr, args...)
@@ -216,22 +208,24 @@ func (r *Repo) SearchLessons(ctx context.Context, q domain.LessonQuery) ([]domai
 	var (
 		where []string
 		args  []any
+		n     int
 	)
+	ph := func() string { n++; return fmt.Sprintf("$%d", n) }
 	// scope_x IS NULL (wildcard lesson) OR matches the queried value.
 	if q.ScopeIndustry != "" {
-		where = append(where, "(scope_industry IS NULL OR scope_industry = ?)")
+		where = append(where, "(scope_industry IS NULL OR scope_industry = "+ph()+")")
 		args = append(args, q.ScopeIndustry)
 	}
 	if q.ScopeRegion != "" {
-		where = append(where, "(scope_region IS NULL OR scope_region = ?)")
+		where = append(where, "(scope_region IS NULL OR scope_region = "+ph()+")")
 		args = append(args, q.ScopeRegion)
 	}
 	if q.ScopeWorkflowType != "" {
-		where = append(where, "(scope_workflow_type IS NULL OR scope_workflow_type = ?)")
+		where = append(where, "(scope_workflow_type IS NULL OR scope_workflow_type = "+ph()+")")
 		args = append(args, q.ScopeWorkflowType)
 	}
 	if q.Polarity != "" {
-		where = append(where, "polarity = ?")
+		where = append(where, "polarity = "+ph())
 		args = append(args, q.Polarity)
 	}
 	sqlStr := `SELECT id, COALESCE(scope_industry,''), COALESCE(scope_region,''),
@@ -241,7 +235,7 @@ func (r *Repo) SearchLessons(ctx context.Context, q domain.LessonQuery) ([]domai
 	if len(where) > 0 {
 		sqlStr += " WHERE " + strings.Join(where, " AND ")
 	}
-	sqlStr += " ORDER BY support_count DESC, last_seen_at DESC LIMIT ?"
+	sqlStr += " ORDER BY support_count DESC, last_seen_at DESC LIMIT " + ph()
 	args = append(args, limit)
 
 	rows, err := r.db.QueryContext(ctx, sqlStr, args...)
@@ -252,14 +246,10 @@ func (r *Repo) SearchLessons(ctx context.Context, q domain.LessonQuery) ([]domai
 	var out []domain.Lesson
 	for rows.Next() {
 		var l domain.Lesson
-		var lastSeen, created, updated string
 		if err := rows.Scan(&l.ID, &l.ScopeIndustry, &l.ScopeRegion, &l.ScopeWorkflowType,
-			&l.Lesson, &l.Polarity, &l.SupportCount, &l.SourceInteractionID, &lastSeen, &created, &updated); err != nil {
+			&l.Lesson, &l.Polarity, &l.SupportCount, &l.SourceInteractionID, &l.LastSeenAt, &l.CreatedAt, &l.UpdatedAt); err != nil {
 			return nil, err
 		}
-		l.LastSeenAt = parseTime(lastSeen)
-		l.CreatedAt = parseTime(created)
-		l.UpdatedAt = parseTime(updated)
 		out = append(out, l)
 	}
 	return out, rows.Err()
@@ -271,17 +261,19 @@ func (r *Repo) WhatLanded(ctx context.Context, q domain.LandedQuery) ([]domain.L
 	var (
 		where = []string{"i.outcome = 'positive'", "g.rank = 1"}
 		args  []any
+		n     int
 	)
+	ph := func() string { n++; return fmt.Sprintf("$%d", n) }
 	if q.Industry != "" {
-		where = append(where, "c.industry_group = ?")
+		where = append(where, "c.industry_group = "+ph())
 		args = append(args, q.Industry)
 	}
 	if q.Region != "" {
-		where = append(where, "c.prefecture = ?")
+		where = append(where, "c.prefecture = "+ph())
 		args = append(args, q.Region)
 	}
 	if q.WorkflowType != "" {
-		where = append(where, "w.workflow_type = ?")
+		where = append(where, "w.workflow_type = "+ph())
 		args = append(args, q.WorkflowType)
 	}
 	sqlStr := `

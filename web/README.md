@@ -2,7 +2,7 @@
 
 `fde-knowledge-engine` の蓄積データ(企業分析 / AI改善機会 / 営業メール / 学習)を可視化する Next.js アプリ。**認証なし**(内部閲覧用)。
 
-DB は抽象層 `lib/db/` 経由で読み取り、**今は SQLite / 将来 Postgres** に `DB_DRIVER` で切替できます。データは Go CLI 側が書き込み、この web は **読み取り専用**です。
+DB は抽象層 `lib/db/` 経由で読み取り、接続先は **Postgres**(`DATABASE_URL`)です。データは Go CLI 側が書き込み、この web は **読み取り専用**です。
 
 ## ビュー
 
@@ -15,13 +15,17 @@ DB は抽象層 `lib/db/` 経由で読み取り、**今は SQLite / 将来 Postg
 
 ## ローカル実行
 
+`DATABASE_URL` はリポジトリ直下の `.env` から読み込みます(`.env.example` をコピーして設定)。`.env` は **gitignore** 済みで、認証情報を含むためコミットされません。環境変数 `DATABASE_URL` が直接渡された場合はそちらが優先されます。
+
 ```sh
 cd web
-npm install            # better-sqlite3 の native ビルドあり
-# Go CLI が作った DB を指す(既定は ../data/firm.db)
-SQLITE_PATH=/path/to/firm.db npm run dev
+npm install
+# DATABASE_URL はリポジトリ直下の .env から自動で読み込む
+npm run dev
 # 本番ビルド
-npm run build && SQLITE_PATH=/path/to/firm.db npm run start
+npm run build && npm run start
+# 直接渡す場合(.env より優先)
+DATABASE_URL="postgresql://user:pass@host:5432/fde?sslmode=verify-full&sslnegotiate=direct" npm run start
 ```
 
 ブラウザで http://localhost:3000 。
@@ -30,46 +34,27 @@ npm run build && SQLITE_PATH=/path/to/firm.db npm run start
 
 | 変数 | 既定 | 説明 |
 |---|---|---|
-| `DB_DRIVER` | `sqlite` | `sqlite` または `postgres` |
-| `SQLITE_PATH` | `../data/firm.db` | SQLite 使用時の DB パス(読み取り専用で開く) |
-| `DATABASE_URL` | — | Postgres 使用時の DSN。`sslnegotiate=direct` 対応(下記) |
+| `DATABASE_URL` | リポジトリ直下 `.env` | Postgres DSN(唯一の接続先)。`sslnegotiate=direct` 対応(下記) |
 
-### 将来の Postgres 移行と `sslnegotiate=direct`
-
-Go 側スキーマは Postgres 移植性を意識して設計済み。web 側は `DB_DRIVER=postgres` にして `DATABASE_URL` を渡すだけです:
-
-```sh
-DB_DRIVER=postgres \
-DATABASE_URL="postgres://user:pass@host:5432/fde?sslmode=verify-full&sslnegotiate=direct" \
-npm run start
-```
+### `sslnegotiate=direct`
 
 `sslnegotiate=direct` は **PostgreSQL 17+ の直接 TLS ネゴシエーション**(従来の StartTLS 往復を省き、接続直後に TLS ハンドシェイク)。node-postgres は `sslnegotiate` を DSN から解釈しないため、`lib/db/postgres.ts` の `buildConfig` がこのパラメータを取り出して pg の TLS 設定に翻訳します(`direct` 指定で TLS を即時に張る)。`sslmode=verify-full`/`verify-ca` のときは証明書検証を有効化します。
 
-> SQL は両方言で動く形(プレースホルダのみ `?`↔`$N` の差)で書いており、JSON カラム(placeholders/components 等)・boolean(0/1↔true/false)は各実装の mapper が吸収します。
+> Go 側スキーマは Postgres 互換で設計済み。SQL のプレースホルダは `$N`、JSON カラム(placeholders/components 等)・boolean は `lib/db/postgres.ts` の mapper が吸収します。
 
 ## Docker
 
-マルチステージ Dockerfile を同梱(standalone 出力。better-sqlite3 の native addon を含む)。
+マルチステージ Dockerfile を同梱(standalone 出力、pure-JS のみ。native addon なし)。`DATABASE_URL` は認証情報を含むためイメージには焼き込まず、実行時に渡します。
 
 ```sh
 # build
 docker build -t fde-knowledge-engine-web ./web
 
-# run (SQLite: DB をマウント)
+# run
 docker run --rm -p 3000:3000 \
-  -e DB_DRIVER=sqlite -e SQLITE_PATH=/data/firm.db \
-  -v /path/to/data:/data:ro \
-  fde-knowledge-engine-web
-
-# run (Postgres)
-docker run --rm -p 3000:3000 \
-  -e DB_DRIVER=postgres \
-  -e DATABASE_URL="postgres://user:pass@host:5432/fde?sslmode=verify-full&sslnegotiate=direct" \
+  -e DATABASE_URL="postgresql://user:pass@host:5432/fde?sslmode=verify-full&sslnegotiate=direct" \
   fde-knowledge-engine-web
 ```
-
-SQLite をマウントする場合は `:ro`(読み取り専用)で十分です。
 
 ## 注意
 

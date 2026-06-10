@@ -58,7 +58,7 @@ func (r *Repo) SaveOutreachEmail(ctx context.Context, in domain.OutreachEmailInp
 		}
 		for _, g := range in.Grounding {
 			var oc string
-			err := tx.QueryRowContext(ctx, `SELECT company_id FROM improvement_opportunity WHERE id = ?`, g.OpportunityID).Scan(&oc)
+			err := tx.QueryRowContext(ctx, `SELECT company_id FROM improvement_opportunity WHERE id = $1`, g.OpportunityID).Scan(&oc)
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: grounding opportunity %s not found", domain.ErrNotFound, g.OpportunityID)
 			}
@@ -81,7 +81,7 @@ func (r *Repo) SaveOutreachEmail(ctx context.Context, in domain.OutreachEmailInp
 		// Validate optional analysis_id belongs to this company.
 		if in.AnalysisID != "" {
 			var ac string
-			err := tx.QueryRowContext(ctx, `SELECT company_id FROM analysis WHERE id = ?`, in.AnalysisID).Scan(&ac)
+			err := tx.QueryRowContext(ctx, `SELECT company_id FROM analysis WHERE id = $1`, in.AnalysisID).Scan(&ac)
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: analysis %s not found", domain.ErrNotFound, in.AnalysisID)
 			}
@@ -95,11 +95,11 @@ func (r *Repo) SaveOutreachEmail(ctx context.Context, in domain.OutreachEmailInp
 
 		// Next version + clear prior current.
 		var maxV sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(version) FROM outreach_email WHERE company_id = ?`, in.CompanyID).Scan(&maxV); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(version) FROM outreach_email WHERE company_id = $1`, in.CompanyID).Scan(&maxV); err != nil {
 			return fmt.Errorf("max email version: %w", err)
 		}
 		version = intOf(maxV) + 1
-		if _, err := tx.ExecContext(ctx, `UPDATE outreach_email SET is_current = 0 WHERE company_id = ? AND is_current = 1`, in.CompanyID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE outreach_email SET is_current = FALSE WHERE company_id = $1 AND is_current = TRUE`, in.CompanyID); err != nil {
 			return fmt.Errorf("clear current email: %w", err)
 		}
 
@@ -125,25 +125,25 @@ func (r *Repo) SaveOutreachEmail(ctx context.Context, in domain.OutreachEmailInp
 				(id, company_id, version, is_current, subject, body, language, tone,
 				 analysis_id, is_template, placeholders, cta_type, cta_meeting_min,
 				 pitch_kit_slugs, status, created_at)
-			VALUES (?,?,?,1,?,?,?,?,?,1,?,?,?,?, 'draft', ?)`,
+			VALUES ($1,$2,$3,TRUE,$4,$5,$6,$7,$8,TRUE,$9,$10,$11,$12, 'draft', $13)`,
 			id, in.CompanyID, version, in.Subject, in.Body, lang, tone,
 			nullStr(in.AnalysisID), placeholders, nullStr(in.CTAType), nullInt(in.CTAMeetingMin),
-			kitSlugs, nowRFC3339()); err != nil {
+			kitSlugs, now()); err != nil {
 			return fmt.Errorf("insert email: %w", err)
 		}
 
-		now := nowRFC3339()
+		now := now()
 		for _, g := range in.Grounding {
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO email_grounding (email_id, opportunity_id, rank, pitch_angle, created_at)
-				VALUES (?,?,?,?,?)`, id, g.OpportunityID, g.Rank, nullStr(g.PitchAngle), now); err != nil {
+				VALUES ($1,$2,$3,$4,$5)`, id, g.OpportunityID, g.Rank, nullStr(g.PitchAngle), now); err != nil {
 				return fmt.Errorf("insert grounding: %w", err)
 			}
 		}
 		for _, fid := range in.CitedFactIDs {
 			if _, err := tx.ExecContext(ctx, `
-				INSERT OR IGNORE INTO email_fact_citation (email_id, fact_id, created_at)
-				VALUES (?,?,?)`, id, fid, now); err != nil {
+				INSERT INTO email_fact_citation (email_id, fact_id, created_at)
+				VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, id, fid, now); err != nil {
 				return fmt.Errorf("insert fact citation: %w", err)
 			}
 		}
@@ -212,12 +212,12 @@ func (r *Repo) GetOutreachEmail(ctx context.Context, companyID string, version i
 		row  *sql.Row
 		base = `SELECT id, company_id, version, is_current, subject, body, language, tone,
 			analysis_id, is_template, placeholders, cta_type, cta_meeting_min, pitch_kit_slugs, status, created_at
-			FROM outreach_email WHERE company_id = ? `
+			FROM outreach_email WHERE company_id = $1 `
 	)
 	if version == 0 {
-		row = r.db.QueryRowContext(ctx, base+`AND is_current = 1`, companyID)
+		row = r.db.QueryRowContext(ctx, base+`AND is_current = TRUE`, companyID)
 	} else {
-		row = r.db.QueryRowContext(ctx, base+`AND version = ?`, companyID, version)
+		row = r.db.QueryRowContext(ctx, base+`AND version = $2`, companyID, version)
 	}
 	e, err := scanEmail(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -228,23 +228,19 @@ func (r *Repo) GetOutreachEmail(ctx context.Context, companyID string, version i
 
 func scanEmail(row interface{ Scan(...any) error }) (*domain.OutreachEmail, error) {
 	var (
-		e                               domain.OutreachEmail
-		isCurrent, isTemplate           int
-		analysisID, ctaType             sql.NullString
-		ctaMin                          sql.NullInt64
-		placeholders, kitSlugs, created string
+		e                      domain.OutreachEmail
+		analysisID, ctaType    sql.NullString
+		ctaMin                 sql.NullInt64
+		placeholders, kitSlugs string
 	)
-	err := row.Scan(&e.ID, &e.CompanyID, &e.Version, &isCurrent, &e.Subject, &e.Body,
-		&e.Language, &e.Tone, &analysisID, &isTemplate, &placeholders, &ctaType, &ctaMin, &kitSlugs, &e.Status, &created)
+	err := row.Scan(&e.ID, &e.CompanyID, &e.Version, &e.IsCurrent, &e.Subject, &e.Body,
+		&e.Language, &e.Tone, &analysisID, &e.IsTemplate, &placeholders, &ctaType, &ctaMin, &kitSlugs, &e.Status, &e.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
-	e.IsCurrent = i2b(isCurrent)
-	e.IsTemplate = i2b(isTemplate)
 	e.AnalysisID = strOf(analysisID)
 	e.CTAType = strOf(ctaType)
 	e.CTAMeetingMin = intOf(ctaMin)
-	e.CreatedAt = parseTime(created)
 	if e.Placeholders, err = unmarshalJSONArray(placeholders); err != nil {
 		return nil, err
 	}

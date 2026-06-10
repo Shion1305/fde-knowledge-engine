@@ -32,14 +32,14 @@ func (r *Repo) SaveAnalysis(ctx context.Context, in domain.AnalysisInput) (strin
 		// Next version = max(version)+1.
 		var maxV sql.NullInt64
 		if err := tx.QueryRowContext(ctx,
-			`SELECT MAX(version) FROM analysis WHERE company_id = ?`, in.CompanyID).Scan(&maxV); err != nil {
+			`SELECT MAX(version) FROM analysis WHERE company_id = $1`, in.CompanyID).Scan(&maxV); err != nil {
 			return fmt.Errorf("max analysis version: %w", err)
 		}
 		version = intOf(maxV) + 1
 		// Clear the prior current row before inserting the new current row so the
 		// partial unique index never sees two current rows mid-transaction.
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE analysis SET is_current = 0 WHERE company_id = ? AND is_current = 1`, in.CompanyID); err != nil {
+			`UPDATE analysis SET is_current = FALSE WHERE company_id = $1 AND is_current = TRUE`, in.CompanyID); err != nil {
 			return fmt.Errorf("clear current analysis: %w", err)
 		}
 		structured, err := marshalJSONObject(in.Structured)
@@ -50,9 +50,9 @@ func (r *Repo) SaveAnalysis(ctx context.Context, in domain.AnalysisInput) (strin
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO analysis
 				(id, company_id, version, is_current, summary, business_model, tech_maturity, structured, created_at)
-			VALUES (?,?,?,1,?,?,?,?,?)`,
+			VALUES ($1,$2,$3,TRUE,$4,$5,$6,$7,$8)`,
 			id, in.CompanyID, version, in.Summary, nullStr(in.BusinessModel),
-			nullStr(in.TechMaturity), structured, nowRFC3339())
+			nullStr(in.TechMaturity), structured, now())
 		if err != nil {
 			return fmt.Errorf("insert analysis: %w", err)
 		}
@@ -76,25 +76,22 @@ func validTechMaturity(m string) bool {
 func getCurrentAnalysis(ctx context.Context, q queryer, companyID string) (*domain.Analysis, error) {
 	row := q.QueryRowContext(ctx, `
 		SELECT id, company_id, version, is_current, summary, business_model, tech_maturity, structured, created_at
-		FROM analysis WHERE company_id = ? AND is_current = 1`, companyID)
+		FROM analysis WHERE company_id = $1 AND is_current = TRUE`, companyID)
 	var (
-		a                     domain.Analysis
-		isCurrent             int
-		bizModel, techMat     sql.NullString
-		structured, createdAt string
+		a                 domain.Analysis
+		bizModel, techMat sql.NullString
+		structured        string
 	)
-	err := row.Scan(&a.ID, &a.CompanyID, &a.Version, &isCurrent, &a.Summary,
-		&bizModel, &techMat, &structured, &createdAt)
+	err := row.Scan(&a.ID, &a.CompanyID, &a.Version, &a.IsCurrent, &a.Summary,
+		&bizModel, &techMat, &structured, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	a.IsCurrent = i2b(isCurrent)
 	a.BusinessModel = strOf(bizModel)
 	a.TechMaturity = strOf(techMat)
-	a.CreatedAt = parseTime(createdAt)
 	if a.Structured, err = unmarshalJSONObject(structured); err != nil {
 		return nil, err
 	}

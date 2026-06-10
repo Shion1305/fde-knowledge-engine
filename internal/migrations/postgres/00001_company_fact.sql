@@ -31,14 +31,14 @@ CREATE TABLE company (
     -- 代表値ミラー(揮発属性; 真実は fact 行、これは表示/フィルタ用キャッシュ。NULL 表示状態を許容):
     employee_count      INTEGER,                               -- 代表値。全履歴は fact(8/14、5社で出典食い違い)
     representative      TEXT,                                  -- 現代表者の表示用ミラー(11/14; リバティ/インフォ/富士は非公開→NULL可)
-    identified          INTEGER NOT NULL DEFAULT 0 CHECK (identified IN (0,1)),
+    identified          BOOLEAN NOT NULL DEFAULT FALSE,
     identity_confidence REAL NOT NULL DEFAULT 0 CHECK (identity_confidence BETWEEN 0 AND 1), -- <0.70 でメールゲート(URL既知なら通常≥0.92)
     status              TEXT NOT NULL DEFAULT 'researched'
                           CHECK (status IN ('researched','email_gated','ready','contacted','archived')),
-    aliases             TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(aliases)),
-    raw                 TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(raw)), -- sub_industry/desc/products/phone/email/contact_form_url/social_media[]/it_digital_signals/is_hiring/identity_notes/sources_used[]/notable_missing[]
-    created_at          TEXT NOT NULL,
-    updated_at          TEXT NOT NULL
+    aliases             JSONB NOT NULL DEFAULT '[]',
+    raw                 JSONB NOT NULL DEFAULT '{}', -- sub_industry/desc/products/phone/email/contact_form_url/social_media[]/it_digital_signals/is_hiring/identity_notes/sources_used[]/notable_missing[]
+    created_at          TIMESTAMPTZ NOT NULL,
+    updated_at          TIMESTAMPTZ NOT NULL
 );
 -- dedup 順: corporate_number → website_host → (name_norm, prefecture)
 -- 権威 merge キー(存在時, ~9/14):
@@ -63,7 +63,7 @@ CREATE TABLE company_location (
     prefecture TEXT,
     address    TEXT,
     note       TEXT,
-    created_at TEXT NOT NULL
+    created_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX ix_company_location ON company_location(company_id);
 -- +goose StatementEnd
@@ -81,31 +81,41 @@ CREATE TABLE fact (
     source_kind   TEXT NOT NULL DEFAULT 'web'
                     CHECK (source_kind IN ('web','doc','registry','filing','social','interview','observation','manual')),
     confidence    REAL NOT NULL DEFAULT 0.8 CHECK (confidence BETWEEN 0 AND 1),
-    observed_at   TEXT,                                  -- as-of(揮発属性の時点)
+    observed_at   TEXT,                                  -- as-of(揮発属性の時点; 自由文 free-form なので TEXT)
     superseded_by TEXT REFERENCES fact(id) ON DELETE RESTRICT,  -- append-only 訂正チェーン
-    is_current    INTEGER NOT NULL DEFAULT 1 CHECK (is_current IN (0,1)),
-    created_at    TEXT NOT NULL
+    is_current    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX ix_fact_company  ON fact(company_id) WHERE is_current = 1;
+CREATE INDEX ix_fact_company  ON fact(company_id) WHERE is_current;
 CREATE INDEX ix_fact_category ON fact(company_id, category);
 -- +goose StatementEnd
 
 -- fact は不変: supersede 簿記(superseded_by, is_current)のみ変更可。
+-- SQLite の RAISE(ABORT) を PL/pgSQL トリガー関数 + RAISE EXCEPTION に移植。
+-- +goose StatementBegin
+CREATE FUNCTION trg_fact_immutable_fn() RETURNS trigger AS $$
+BEGIN
+    IF ( OLD.claim <> NEW.claim OR OLD.source_url <> NEW.source_url
+      OR OLD.source_kind <> NEW.source_kind OR OLD.company_id <> NEW.company_id
+      OR OLD.category <> NEW.category OR OLD.confidence <> NEW.confidence
+      OR OLD.created_at <> NEW.created_at ) THEN
+        RAISE EXCEPTION 'fact is immutable: append a new fact and set superseded_by';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- +goose StatementEnd
+
 -- +goose StatementBegin
 CREATE TRIGGER trg_fact_immutable
 BEFORE UPDATE ON fact FOR EACH ROW
-WHEN ( OLD.claim <> NEW.claim OR OLD.source_url <> NEW.source_url
-    OR OLD.source_kind <> NEW.source_kind OR OLD.company_id <> NEW.company_id
-    OR OLD.category <> NEW.category OR OLD.confidence <> NEW.confidence
-    OR OLD.created_at <> NEW.created_at )
-BEGIN
-    SELECT RAISE(ABORT, 'fact is immutable: append a new fact and set superseded_by');
-END;
+EXECUTE FUNCTION trg_fact_immutable_fn();
 -- +goose StatementEnd
 
 -- +goose Down
 -- +goose StatementBegin
-DROP TRIGGER IF EXISTS trg_fact_immutable;
+DROP TRIGGER IF EXISTS trg_fact_immutable ON fact;
+DROP FUNCTION IF EXISTS trg_fact_immutable_fn();
 DROP TABLE IF EXISTS fact;
 DROP TABLE IF EXISTS company_location;
 DROP TABLE IF EXISTS company;

@@ -27,16 +27,14 @@ func scanCompany(row interface{ Scan(...any) error }) (*domain.Company, error) {
 		foundedYear                        sql.NullInt64
 		parentID, ticker, rep              sql.NullString
 		empCount                           sql.NullInt64
-		identified                         int
 		aliasesJSON, rawJSON               string
-		createdAt, updatedAt               string
 	)
 	err := row.Scan(
 		&c.ID, &c.QueryName, &c.CanonicalName, &c.NameNorm, &corpNum,
 		&website, &host, &pref, &addr, &industry, &indNorm,
 		&indGroup, &foundedYear, &parentID, &c.EntityRole, &c.ListingStatus,
-		&ticker, &empCount, &rep, &identified, &c.IdentityConfidence,
-		&c.Status, &aliasesJSON, &rawJSON, &createdAt, &updatedAt,
+		&ticker, &empCount, &rep, &c.Identified, &c.IdentityConfidence,
+		&c.Status, &aliasesJSON, &rawJSON, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -54,9 +52,6 @@ func scanCompany(row interface{ Scan(...any) error }) (*domain.Company, error) {
 	c.Ticker = strOf(ticker)
 	c.EmployeeCount = intOf(empCount)
 	c.Representative = strOf(rep)
-	c.Identified = i2b(identified)
-	c.CreatedAt = parseTime(createdAt)
-	c.UpdatedAt = parseTime(updatedAt)
 	if c.Aliases, err = unmarshalJSONArray(aliasesJSON); err != nil {
 		return nil, err
 	}
@@ -68,7 +63,7 @@ func scanCompany(row interface{ Scan(...any) error }) (*domain.Company, error) {
 
 // getCompany loads one company by id within or outside a tx.
 func getCompany(ctx context.Context, q queryer, id string) (*domain.Company, error) {
-	row := q.QueryRowContext(ctx, `SELECT `+companyColumns+` FROM company WHERE id = ?`, id)
+	row := q.QueryRowContext(ctx, `SELECT `+companyColumns+` FROM company WHERE id = $1`, id)
 	c, err := scanCompany(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
@@ -101,7 +96,7 @@ func (r *Repo) UpsertCompany(ctx context.Context, in domain.UpsertCompany) (doma
 		if err != nil {
 			return err
 		}
-		now := nowRFC3339()
+		now := now()
 		aliasesJSON, err := marshalJSONArray(in.Aliases)
 		if err != nil {
 			return err
@@ -119,18 +114,18 @@ func (r *Repo) UpsertCompany(ctx context.Context, in domain.UpsertCompany) (doma
 			// Update mutable enrichment fields; keep the strongest known values.
 			_, err = tx.ExecContext(ctx, `
 				UPDATE company SET
-					canonical_name = ?, name_norm = ?,
-					corporate_number = COALESCE(NULLIF(?,''), corporate_number),
-					website = COALESCE(NULLIF(?,''), website),
-					website_host = COALESCE(NULLIF(?,''), website_host),
-					prefecture = COALESCE(NULLIF(?,''), prefecture),
-					industry = COALESCE(NULLIF(?,''), industry),
-					industry_norm = COALESCE(NULLIF(?,''), industry_norm),
-					industry_group = COALESCE(NULLIF(?,''), industry_group),
-					identity_confidence = ?,
-					status = CASE WHEN status IN ('contacted','archived','ready') THEN status ELSE ? END,
-					aliases = ?, raw = ?, updated_at = ?
-				WHERE id = ?`,
+					canonical_name = $1, name_norm = $2,
+					corporate_number = COALESCE(NULLIF($3,''), corporate_number),
+					website = COALESCE(NULLIF($4,''), website),
+					website_host = COALESCE(NULLIF($5,''), website_host),
+					prefecture = COALESCE(NULLIF($6,''), prefecture),
+					industry = COALESCE(NULLIF($7,''), industry),
+					industry_norm = COALESCE(NULLIF($8,''), industry_norm),
+					industry_group = COALESCE(NULLIF($9,''), industry_group),
+					identity_confidence = $10,
+					status = CASE WHEN status IN ('contacted','archived','ready') THEN status ELSE $11 END,
+					aliases = $12, raw = $13, updated_at = $14
+				WHERE id = $15`,
 				name, nameNorm, in.CorporateNumber, in.Domain, host, in.Prefecture,
 				in.Industry, in.IndustryNorm, in.IndustryGroup, in.IdentityConfidence,
 				status, aliasesJSON, rawJSON, now, existingID)
@@ -146,11 +141,11 @@ func (r *Repo) UpsertCompany(ctx context.Context, in domain.UpsertCompany) (doma
 					 website, website_host, prefecture, industry, industry_norm,
 					 industry_group, identity_confidence, identified, status,
 					 aliases, raw, created_at, updated_at)
-				VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 				id, name, name, nameNorm, nullStr(in.CorporateNumber),
 				nullStr(in.Domain), nullStr(host), nullStr(in.Prefecture),
 				nullStr(in.Industry), nullStr(in.IndustryNorm), nullStr(in.IndustryGroup),
-				in.IdentityConfidence, b2i(!gated && in.IdentityConfidence >= domain.EmailGateThreshold),
+				in.IdentityConfidence, !gated && in.IdentityConfidence >= domain.EmailGateThreshold,
 				status, aliasesJSON, rawJSON, now, now)
 			if err != nil {
 				return fmt.Errorf("insert company: %w", err)
@@ -169,7 +164,7 @@ func dedupFind(ctx context.Context, tx *sql.Tx, corpNum, host, nameNorm, prefect
 	// 1. authoritative key: corporate_number.
 	if corpNum != "" {
 		var id string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM company WHERE corporate_number = ?`, corpNum).Scan(&id)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM company WHERE corporate_number = $1`, corpNum).Scan(&id)
 		if err == nil {
 			return id, nil
 		}
@@ -179,7 +174,7 @@ func dedupFind(ctx context.Context, tx *sql.Tx, corpNum, host, nameNorm, prefect
 	}
 	// 2. intermediate fallback: website_host (non-unique; take the single match).
 	if host != "" {
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM company WHERE website_host = ?`, host)
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM company WHERE website_host = $1`, host)
 		if err != nil {
 			return "", fmt.Errorf("dedup by website_host: %w", err)
 		}
@@ -205,7 +200,7 @@ func dedupFind(ctx context.Context, tx *sql.Tx, corpNum, host, nameNorm, prefect
 	if nameNorm != "" {
 		var id string
 		err := tx.QueryRowContext(ctx,
-			`SELECT id FROM company WHERE name_norm = ? AND COALESCE(prefecture,'') = COALESCE(?,'')`,
+			`SELECT id FROM company WHERE name_norm = $1 AND COALESCE(prefecture,'') = COALESCE($2,'')`,
 			nameNorm, prefecture).Scan(&id)
 		if err == nil {
 			return id, nil
@@ -224,17 +219,17 @@ func syncTags(ctx context.Context, tx *sql.Tx, companyID string, tags []domain.T
 			continue
 		}
 		var tagID string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM tag WHERE kind = ? AND value = ?`, t.Kind, t.Value).Scan(&tagID)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM tag WHERE kind = $1 AND value = $2`, t.Kind, t.Value).Scan(&tagID)
 		if errors.Is(err, sql.ErrNoRows) {
 			tagID = domain.NewID()
-			if _, err = tx.ExecContext(ctx, `INSERT INTO tag (id, kind, value) VALUES (?,?,?)`, tagID, t.Kind, t.Value); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO tag (id, kind, value) VALUES ($1,$2,$3)`, tagID, t.Kind, t.Value); err != nil {
 				return fmt.Errorf("insert tag: %w", err)
 			}
 		} else if err != nil {
 			return fmt.Errorf("lookup tag: %w", err)
 		}
 		if _, err = tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO company_tag (company_id, tag_id) VALUES (?,?)`, companyID, tagID); err != nil {
+			`INSERT INTO company_tag (company_id, tag_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, companyID, tagID); err != nil {
 			return fmt.Errorf("link tag: %w", err)
 		}
 	}
@@ -254,14 +249,14 @@ func (r *Repo) FindCompany(ctx context.Context, q domain.CompanyProbe) ([]domain
 	}
 
 	if q.CorporateNumber != "" {
-		rows, err := r.db.QueryContext(ctx, `SELECT id, canonical_name FROM company WHERE corporate_number = ?`, q.CorporateNumber)
+		rows, err := r.db.QueryContext(ctx, `SELECT id, canonical_name FROM company WHERE corporate_number = $1`, q.CorporateNumber)
 		if err != nil {
 			return nil, err
 		}
 		collect(rows, func(id, name string) { add(id, name, 1.0) })
 	}
 	if host := websiteHost(q.Domain); host != "" {
-		rows, err := r.db.QueryContext(ctx, `SELECT id, canonical_name FROM company WHERE website_host = ?`, host)
+		rows, err := r.db.QueryContext(ctx, `SELECT id, canonical_name FROM company WHERE website_host = $1`, host)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +264,7 @@ func (r *Repo) FindCompany(ctx context.Context, q domain.CompanyProbe) ([]domain
 	}
 	if nn := normalizeName(q.Name); nn != "" {
 		rows, err := r.db.QueryContext(ctx,
-			`SELECT id, canonical_name, prefecture FROM company WHERE name_norm = ?`, nn)
+			`SELECT id, canonical_name, prefecture FROM company WHERE name_norm = $1`, nn)
 		if err != nil {
 			return nil, err
 		}

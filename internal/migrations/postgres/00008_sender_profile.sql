@@ -7,11 +7,11 @@ CREATE TABLE sender_profile (
     sender_name    TEXT NOT NULL,                    -- 送信者氏名
     sender_title   TEXT NOT NULL,                    -- 送信者肩書
     sender_contact TEXT,                             -- 署名用連絡先(任意)
-    is_default     INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL
+    is_default     BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at     TIMESTAMPTZ NOT NULL,
+    updated_at     TIMESTAMPTZ NOT NULL
 );
-CREATE UNIQUE INDEX ux_sender_default ON sender_profile(is_default) WHERE is_default = 1;
+CREATE UNIQUE INDEX ux_sender_default ON sender_profile(is_default) WHERE is_default;
 -- +goose StatementEnd
 
 -- +goose Down

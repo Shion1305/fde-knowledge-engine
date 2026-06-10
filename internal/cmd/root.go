@@ -28,7 +28,7 @@ func newRootCmd() *cobra.Command {
 
 	// Global flags (override config.Defaults). Bound to the shared cfg.
 	pf := root.PersistentFlags()
-	pf.StringVar(&cfg.DBPath, "db", cfg.DBPath, "SQLite database path (env FIRM_DB)")
+	pf.StringVar(&cfg.DatabaseURL, "database-url", cfg.DatabaseURL, "Postgres connection string (env DATABASE_URL; supports sslnegotiation=direct)")
 	pf.StringVar((*string)(&cfg.Engine), "engine", string(cfg.Engine), "research engine: claude|codex (env FIRM_ENGINE)")
 	pf.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "log level: debug|info|warn|error (env FIRM_LOG_LEVEL)")
 	pf.BoolVar(&cfg.NoAutoMigrate, "no-auto-migrate", cfg.NoAutoMigrate, "disable startup auto-migrate")

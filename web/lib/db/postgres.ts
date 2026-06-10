@@ -1,3 +1,5 @@
+import net from "node:net";
+import tls from "node:tls";
 import { Pool, type PoolConfig } from "pg";
 import type { DataSource } from "./datasource";
 import type {
@@ -17,17 +19,16 @@ import type {
   LessonRollup,
 } from "./types";
 
-// PostgresDataSource is the future backend (DESIGN.md: SQLite now, Postgres
-// later). The schema is written to be dialect-portable, so the SQL here is the
-// SQLite SQL with $N placeholders instead of ? — identical query text otherwise.
+// PostgresDataSource is the sole backend. The schema is dialect-portable, so the
+// SQL here is the original SQLite SQL with $N placeholders instead of ?.
 //
-// sslnegotiate=direct: PostgreSQL 17+ supports DIRECT TLS negotiation (the
-// client starts the TLS handshake immediately instead of the legacy StartTLS
-// round-trip). node-postgres does not parse `sslnegotiate` from the DSN, so we
-// strip it and translate it into pg's TLS configuration: when direct is
-// requested we connect with TLS enabled from the first byte (pg already opens
-// the socket and upgrades; with `ssl` set and no StartTLS preamble this matches
-// direct negotiation against a v17+ server that accepts it). See buildConfig.
+// sslnegotiation=direct: PostgreSQL 17+ supports DIRECT TLS negotiation — the
+// client opens TLS from the first byte instead of the legacy StartTLS round-trip
+// (send SSLRequest, wait for 'S', then upgrade). node-postgres (8.13) only
+// implements StartTLS via its `ssl` option, and a direct-only server resets the
+// StartTLS preamble. So for `direct` we bypass pg's negotiation entirely and
+// hand it a socket that is ALREADY a TLS stream, via the `stream` factory. See
+// buildConfig / directTlsStream.
 export class PostgresDataSource implements DataSource {
   readonly driver = "postgres" as const;
   private pool: Pool;
@@ -266,36 +267,118 @@ export class PostgresDataSource implements DataSource {
   }
 }
 
-// buildConfig translates a DSN into a pg PoolConfig, honoring sslnegotiate.
-// node-postgres ignores `sslnegotiate`, so we parse it out: `direct` means TLS
-// is started immediately (PostgreSQL 17+ direct SSL negotiation); `postgres`
-// (the default) uses the legacy StartTLS negotiation. We surface the choice via
-// pg's `ssl` option and keep the rest of the DSN intact.
+// buildConfig translates a DSN into a pg PoolConfig, honoring the SSL params.
+// node-postgres ignores the negotiation param, so we parse it out: `direct`
+// means TLS is started immediately (PostgreSQL 17+ direct SSL negotiation);
+// `postgres` (the default) uses the legacy StartTLS negotiation. We surface the
+// choice via pg's `ssl` option and keep the rest of the DSN intact.
+//
+// libpq spells the parameter `sslnegotiation` (with the "ion"); earlier drafts
+// of this code and docs used `sslnegotiate`. Accept both so existing DSNs work,
+// preferring the canonical libpq name.
 export function buildConfig(connectionString: string): PoolConfig {
   const url = new URL(connectionString);
-  const negotiate = url.searchParams.get("sslnegotiate"); // "direct" | "postgres" | null
+  const negotiate =
+    url.searchParams.get("sslnegotiation") ??
+    url.searchParams.get("sslnegotiate"); // "direct" | "postgres" | null
   const sslmode = url.searchParams.get("sslmode");
 
-  // Remove params pg can't parse, so the residual DSN is clean.
+  // Strip params pg can't parse (it warns about sslmode's non-libpq aliasing,
+  // and ignores the negotiation param); we translate TLS ourselves below.
+  url.searchParams.delete("sslnegotiation");
   url.searchParams.delete("sslnegotiate");
+  url.searchParams.delete("sslmode");
 
+  // verify-full/verify-ca demand certificate validation; require/prefer accept
+  // any server cert (encryption without authentication).
+  const verify = sslmode === "verify-full" || sslmode === "verify-ca";
   const wantsTLS =
     negotiate === "direct" || (sslmode != null && sslmode !== "disable");
 
   const config: PoolConfig = {
     connectionString: url.toString(),
   };
+  if (!wantsTLS) return config;
 
-  if (wantsTLS) {
-    config.ssl = {
-      // Direct negotiation skips the StartTLS preamble; node-postgres already
-      // opens TLS from the first packet when `ssl` is set, which is the wire
-      // behavior a v17+ server expects for sslnegotiate=direct.
-      // rejectUnauthorized respects sslmode=verify-full vs require.
-      rejectUnauthorized: sslmode === "verify-full" || sslmode === "verify-ca",
-    };
+  if (negotiate === "direct") {
+    // Direct negotiation: hand pg a socket that does TLS from the first byte, so
+    // it never sends the StartTLS preamble (which a direct-only v17+ server
+    // resets). `ssl: false` keeps pg from attempting its own StartTLS upgrade.
+    config.ssl = false;
+    config.stream = () => directTlsStream(verify);
+  } else {
+    // Legacy StartTLS: pg sends SSLRequest, waits for 'S', then upgrades.
+    config.ssl = { rejectUnauthorized: verify };
   }
   return config;
+}
+
+// directTlsStream returns a façade socket satisfying pg's net.Socket contract
+// while doing TLS from the first byte (PostgreSQL 17+ direct negotiation). pg
+// drives the stream like a plain socket: it calls `.connect(port, host)`, then
+// writes the startup packet as soon as the stream emits `connect`.
+//
+// The subtlety: pg writes the startup the moment it sees a `connect` event. A
+// tls.TLSSocket bubbles the *underlying* TCP `connect` (which fires BEFORE the
+// TLS handshake), so pg would write the cleartext startup over a not-yet-secured
+// socket and the server resets. We must withhold `connect` until `secureConnect`.
+//
+// So we return a bare (unconnected) net.Socket as the façade pg holds, and in its
+// `connect(port, host)` we open a real `tls.connect({host, port})` — which
+// connects AND handshakes, buffering any early writes until secure — then bridge
+// the TLS socket's I/O and lifecycle onto the façade. The façade only emits
+// `connect` on the TLS `secureConnect`, so pg's startup write happens post-TLS.
+// Fully in-process — no external proxy.
+function directTlsStream(verify: boolean): net.Socket {
+  // pg holds this façade and drives it like a plain socket: it calls
+  // `.connect(port, host)`, then writes the startup packet as soon as the stream
+  // emits `connect`. We must (a) make the bytes flow over TLS and (b) withhold
+  // `connect` until TLS is established — otherwise pg writes the cleartext startup
+  // over an un-negotiated socket and the server resets.
+  const facade = new net.Socket();
+
+  (facade as unknown as { connect: (port: number, host: string) => net.Socket }).connect = (
+    port: number,
+    host: string,
+  ): net.Socket => {
+    // tls.connect({host, port}) connects AND handshakes in one step, buffering any
+    // early write until secure — so the startup never leaks in cleartext.
+    const secure = tls.connect({
+      host,
+      port,
+      servername: host, // SNI — the cluster's SNI router needs it to route.
+      rejectUnauthorized: verify,
+      // PostgreSQL 17+ direct SSL negotiation REQUIRES the client to offer ALPN
+      // "postgresql"; a strict server/SNI-router silently drops a direct-TLS
+      // connection that omits it (TLS handshakes, then the startup is ignored).
+      ALPNProtocols: ["postgresql"],
+    });
+
+    // Outbound: pg's writes (startup, queries) and control calls go to the TLS
+    // socket. Each returns the façade so pg's chaining keeps working.
+    facade.write = ((...a: unknown[]) =>
+      (secure.write as (...x: unknown[]) => boolean)(...a)) as typeof facade.write;
+    facade.end = ((...a: unknown[]) => (
+      (secure.end as (...x: unknown[]) => void)(...a), facade
+    )) as typeof facade.end;
+    facade.destroy = ((err?: Error) => (secure.destroy(err), facade)) as typeof facade.destroy;
+    facade.setNoDelay = ((nd?: boolean) => (secure.setNoDelay(nd), facade)) as typeof facade.setNoDelay;
+    facade.setKeepAlive = ((en?: boolean, ms?: number) => (
+      secure.setKeepAlive(en, ms), facade
+    )) as typeof facade.setKeepAlive;
+
+    // Inbound + lifecycle: forward what pg listens for. `connect` is emitted
+    // strictly on `secureConnect`, so pg's startup write happens only post-TLS.
+    secure.on("secureConnect", () => facade.emit("connect"));
+    secure.on("data", (chunk: Buffer) => facade.emit("data", chunk));
+    secure.on("error", (err: Error) => facade.emit("error", err));
+    secure.on("close", (hadErr: boolean) => facade.emit("close", hadErr));
+    secure.on("end", () => facade.emit("end"));
+
+    return facade;
+  };
+
+  return facade;
 }
 
 // ---- row mappers (Postgres returns proper types; JSON cols come back as text
