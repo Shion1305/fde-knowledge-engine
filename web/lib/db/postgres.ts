@@ -86,7 +86,7 @@ export class PostgresDataSource implements DataSource {
       await this.q<Record<string, unknown>>(
         `SELECT id, company_id, category, claim, value, source_url, source_kind,
                 confidence, observed_at, is_current
-         FROM fact WHERE company_id = $1 AND is_current = 1 ORDER BY category`,
+         FROM fact WHERE company_id = $1 AND is_current = TRUE ORDER BY category`,
         [id],
       )
     ).map(mapFact);
@@ -94,7 +94,7 @@ export class PostgresDataSource implements DataSource {
     const [analysisRow] = await this.q<Record<string, unknown>>(
       `SELECT id, company_id, version, is_current, summary, business_model,
               tech_maturity, created_at
-       FROM analysis WHERE company_id = $1 AND is_current = 1`,
+       FROM analysis WHERE company_id = $1 AND is_current = TRUE`,
       [id],
     );
 
@@ -178,7 +178,7 @@ export class PostgresDataSource implements DataSource {
           [companyId, version],
         )
       : await this.q<Record<string, unknown>>(
-          `SELECT * FROM outreach_email WHERE company_id = $1 AND is_current = 1`,
+          `SELECT * FROM outreach_email WHERE company_id = $1 AND is_current = TRUE`,
           [companyId],
         );
     if (!row) return null;
@@ -215,7 +215,7 @@ export class PostgresDataSource implements DataSource {
           [slug],
         )
       : await this.q<Record<string, unknown>>(
-          `SELECT * FROM sender_profile WHERE is_default = 1`,
+          `SELECT * FROM sender_profile WHERE is_default = TRUE`,
         );
     return row ? mapSender(row) : null;
   }
