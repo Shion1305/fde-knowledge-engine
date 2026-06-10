@@ -50,6 +50,10 @@ func TestCodexServerArgs(t *testing.T) {
 	if !strings.Contains(joined, `mcp_servers.firm-analysis.args=["serve","--agent-mode"]`) {
 		t.Errorf("missing args override: %v", args)
 	}
+	// MCP tool calls must auto-approve so unattended exec runs are non-interactive.
+	if !strings.Contains(joined, `mcp_servers.firm-analysis.default_tools_approval_mode="approve"`) {
+		t.Errorf("missing MCP tool approval override: %v", args)
+	}
 }
 
 func TestStreamClassify(t *testing.T) {
@@ -60,7 +64,8 @@ func TestStreamClassify(t *testing.T) {
 	input := strings.Join([]string{
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__firm-analysis__upsert_company"},{"type":"text","text":"working"}]}}`,
 		`not json — plain progress line`,
-		`{"type":"item.completed","item":{"type":"function_call","name":"firm-analysis__save_facts"}}`,
+		`{"type":"item.started","item":{"type":"mcp_tool_call","tool":"firm-analysis__save_facts","status":"in_progress"}}`,
+		`{"type":"item.completed","item":{"type":"mcp_tool_call","tool":"firm-analysis__save_facts","status":"completed"}}`,
 		`{"type":"error","error":"boom"}`,
 	}, "\n")
 	if err := streamJSONL(strings.NewReader(input), on); err != nil {

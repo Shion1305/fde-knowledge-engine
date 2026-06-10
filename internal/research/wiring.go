@@ -40,12 +40,15 @@ func writeTempFile(dir, name string, content []byte) (string, error) {
 
 // codexServerArgs renders the `-c key=value` overrides that register the
 // firm-analysis MCP server for a codex run, WITHOUT editing ~/.codex/config.toml.
-// codex reads config from CODEX_HOME (set to a temp dir by the runner) and these
-// -c overrides; the user's real config is untouched.
+// These `-c` overrides are CLI-only and never persisted, so the user's real
+// config is untouched. default_tools_approval_mode="approve" auto-approves our
+// MCP tool calls so the exec run is fully non-interactive (otherwise codex
+// treats an unattended MCP call as "user cancelled").
 func codexServerArgs(serverCmd string, args []string) []string {
 	return []string{
 		"-c", fmt.Sprintf("mcp_servers.firm-analysis.command=%s", tomlString(serverCmd)),
 		"-c", fmt.Sprintf("mcp_servers.firm-analysis.args=%s", tomlStrArray(args)),
+		"-c", `mcp_servers.firm-analysis.default_tools_approval_mode="approve"`,
 	}
 }
 

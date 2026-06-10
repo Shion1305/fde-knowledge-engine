@@ -84,20 +84,35 @@ func classify(obj map[string]any) []ResearchEvent {
 		}
 	}
 
-	// codex-style nested item / direct fields.
-	if name := firstString(obj, "tool_name", "name"); name != "" && isToolEvent(obj) {
+	// codex-style direct fields (e.g. exec --json function_call entries).
+	if name := firstString(obj, "tool_name", "tool", "name"); name != "" && isToolEvent(obj) {
 		out = append(out, ResearchEvent{Kind: EventToolCall, Tool: stripServerPrefix(name)})
 	}
+
+	// codex-style nested item. codex emits each item twice (item.started then
+	// item.completed); emit the tool event only on completion to avoid dupes,
+	// and surface a tool error only when the call actually failed.
 	if item, ok := obj["item"].(map[string]any); ok {
-		if name := firstString(item, "tool_name", "name"); name != "" && isToolEvent(item) {
+		topType, _ := obj["type"].(string)
+		isCompleted := strings.Contains(topType, "completed") ||
+			strings.Contains(strings.ToLower(firstString(item, "status")), "completed")
+		if name := firstString(item, "tool_name", "tool", "name"); name != "" && isToolEvent(item) && isCompleted {
 			out = append(out, ResearchEvent{Kind: EventToolCall, Tool: stripServerPrefix(name)})
 		}
-		if txt := firstString(item, "text"); txt != "" {
-			out = append(out, ResearchEvent{Kind: EventText, Text: txt})
+		if errObj, ok := item["error"].(map[string]any); ok {
+			if msg := firstString(errObj, "message"); msg != "" {
+				out = append(out, ResearchEvent{Kind: EventError, Text: msg})
+			}
+		}
+		// Only surface item text on completion to avoid duplicate prose.
+		if isCompleted {
+			if txt := firstString(item, "text"); txt != "" {
+				out = append(out, ResearchEvent{Kind: EventText, Text: txt})
+			}
 		}
 	}
 
-	// Top-level error.
+	// Top-level error (string form).
 	if errMsg := firstString(obj, "error"); errMsg != "" {
 		out = append(out, ResearchEvent{Kind: EventError, Text: errMsg})
 	}
