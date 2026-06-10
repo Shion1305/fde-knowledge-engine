@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/research"
-	"github.com/shion1305/firm-analysis-mcp/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/research"
+	"github.com/shion1305/fde-knowledge-engine/internal/store"
 	"github.com/spf13/cobra"
 )
 

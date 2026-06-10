@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 // LogInteraction records a real-world outcome (human/CLI only). It validates

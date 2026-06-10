@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
-	"github.com/shion1305/firm-analysis-mcp/internal/mcpserver"
-	"github.com/shion1305/firm-analysis-mcp/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/mcpserver"
+	"github.com/shion1305/fde-knowledge-engine/internal/store"
 	"github.com/spf13/cobra"
 )
 

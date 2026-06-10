@@ -3,7 +3,7 @@ package store
 import (
 	"database/sql"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 // Repo implements domain.Repository over SQLite. All access goes through the

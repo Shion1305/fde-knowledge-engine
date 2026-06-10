@@ -133,7 +133,7 @@ func isToolEvent(obj map[string]any) bool {
 	return strings.Contains(t, "tool") || strings.Contains(t, "function_call") || strings.Contains(t, "mcp")
 }
 
-// stripServerPrefix removes a leading "firm-analysis__"/"mcp__firm-analysis__"
+// stripServerPrefix removes a leading "fde-knowledge-engine__"/"mcp__fde-knowledge-engine__"
 // style server prefix some engines prepend to MCP tool names.
 func stripServerPrefix(name string) string {
 	if i := strings.LastIndex(name, "__"); i >= 0 {

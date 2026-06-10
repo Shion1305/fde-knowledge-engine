@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/config"
+	"github.com/shion1305/fde-knowledge-engine/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -16,9 +16,9 @@ var cfg = config.Defaults()
 
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "firm-analysis",
+		Use:   "fde-knowledge-engine",
 		Short: "Research prospect SMBs and accumulate an FDE knowledge base",
-		Long: "firm-analysis is a single binary that is both an MCP stdio server (serve)\n" +
+		Long: "fde-knowledge-engine is a single binary that is both an MCP stdio server (serve)\n" +
 			"and a CLI. It drives a coding agent to research a Japanese SMB and persist\n" +
 			"three deliverables (company analysis, AI-improvement opportunities, a\n" +
 			"customized outreach-email draft) into a cross-company knowledge base.",

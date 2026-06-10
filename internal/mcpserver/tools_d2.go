@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 func (s *Server) saveWorkflowOpps(ctx context.Context, _ *mcp.CallToolRequest, in SaveWorkflowOppsIn) (*mcp.CallToolResult, SaveWorkflowOppsOut, error) {

@@ -9,7 +9,7 @@ import (
 )
 
 // ephemeralMCPConfig builds the JSON passed to `claude --mcp-config`. It points
-// the "firm-analysis" server at this binary's serve command. The file lives in
+// the "fde-knowledge-engine" server at this binary's serve command. The file lives in
 // a temp dir, NOT in ~/.claude.json, and is removed after the run. Combined with
 // --strict-mcp-config + --setting-sources "" this guarantees the user's claude
 // settings are neither read nor written (DESIGN.md §1, §6).
@@ -22,7 +22,7 @@ func ephemeralMCPConfig(serverCmd string, args []string) ([]byte, error) {
 		MCPServers map[string]mcpServer `json:"mcpServers"`
 	}{
 		MCPServers: map[string]mcpServer{
-			"firm-analysis": {Command: serverCmd, Args: args},
+			"fde-knowledge-engine": {Command: serverCmd, Args: args},
 		},
 	}
 	return json.MarshalIndent(cfg, "", "  ")
@@ -39,16 +39,16 @@ func writeTempFile(dir, name string, content []byte) (string, error) {
 }
 
 // codexServerArgs renders the `-c key=value` overrides that register the
-// firm-analysis MCP server for a codex run, WITHOUT editing ~/.codex/config.toml.
+// fde-knowledge-engine MCP server for a codex run, WITHOUT editing ~/.codex/config.toml.
 // These `-c` overrides are CLI-only and never persisted, so the user's real
 // config is untouched. default_tools_approval_mode="approve" auto-approves our
 // MCP tool calls so the exec run is fully non-interactive (otherwise codex
 // treats an unattended MCP call as "user cancelled").
 func codexServerArgs(serverCmd string, args []string) []string {
 	return []string{
-		"-c", fmt.Sprintf("mcp_servers.firm-analysis.command=%s", tomlString(serverCmd)),
-		"-c", fmt.Sprintf("mcp_servers.firm-analysis.args=%s", tomlStrArray(args)),
-		"-c", `mcp_servers.firm-analysis.default_tools_approval_mode="approve"`,
+		"-c", fmt.Sprintf("mcp_servers.fde-knowledge-engine.command=%s", tomlString(serverCmd)),
+		"-c", fmt.Sprintf("mcp_servers.fde-knowledge-engine.args=%s", tomlStrArray(args)),
+		"-c", `mcp_servers.fde-knowledge-engine.default_tools_approval_mode="approve"`,
 	}
 }
 

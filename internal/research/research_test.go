@@ -29,12 +29,12 @@ func TestBuildResearchPrompt(t *testing.T) {
 }
 
 func TestEphemeralMCPConfig(t *testing.T) {
-	b, err := ephemeralMCPConfig("/path/to/firm-analysis", []string{"serve", "--agent-mode"})
+	b, err := ephemeralMCPConfig("/path/to/fde-knowledge-engine", []string{"serve", "--agent-mode"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, want := range []string{`"firm-analysis"`, `"/path/to/firm-analysis"`, `"serve"`, `"--agent-mode"`, `"mcpServers"`} {
+	for _, want := range []string{`"fde-knowledge-engine"`, `"/path/to/fde-knowledge-engine"`, `"serve"`, `"--agent-mode"`, `"mcpServers"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("mcp config missing %q in:\n%s", want, s)
 		}
@@ -44,14 +44,14 @@ func TestEphemeralMCPConfig(t *testing.T) {
 func TestCodexServerArgs(t *testing.T) {
 	args := codexServerArgs("/bin/fa", []string{"serve", "--agent-mode"})
 	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, `mcp_servers.firm-analysis.command="/bin/fa"`) {
+	if !strings.Contains(joined, `mcp_servers.fde-knowledge-engine.command="/bin/fa"`) {
 		t.Errorf("missing command override: %v", args)
 	}
-	if !strings.Contains(joined, `mcp_servers.firm-analysis.args=["serve","--agent-mode"]`) {
+	if !strings.Contains(joined, `mcp_servers.fde-knowledge-engine.args=["serve","--agent-mode"]`) {
 		t.Errorf("missing args override: %v", args)
 	}
 	// MCP tool calls must auto-approve so unattended exec runs are non-interactive.
-	if !strings.Contains(joined, `mcp_servers.firm-analysis.default_tools_approval_mode="approve"`) {
+	if !strings.Contains(joined, `mcp_servers.fde-knowledge-engine.default_tools_approval_mode="approve"`) {
 		t.Errorf("missing MCP tool approval override: %v", args)
 	}
 }
@@ -62,10 +62,10 @@ func TestStreamClassify(t *testing.T) {
 
 	// Anthropic stream-json style tool_use.
 	input := strings.Join([]string{
-		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__firm-analysis__upsert_company"},{"type":"text","text":"working"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__fde-knowledge-engine__upsert_company"},{"type":"text","text":"working"}]}}`,
 		`not json — plain progress line`,
-		`{"type":"item.started","item":{"type":"mcp_tool_call","tool":"firm-analysis__save_facts","status":"in_progress"}}`,
-		`{"type":"item.completed","item":{"type":"mcp_tool_call","tool":"firm-analysis__save_facts","status":"completed"}}`,
+		`{"type":"item.started","item":{"type":"mcp_tool_call","tool":"fde-knowledge-engine__save_facts","status":"in_progress"}}`,
+		`{"type":"item.completed","item":{"type":"mcp_tool_call","tool":"fde-knowledge-engine__save_facts","status":"completed"}}`,
 		`{"type":"error","error":"boom"}`,
 	}, "\n")
 	if err := streamJSONL(strings.NewReader(input), on); err != nil {

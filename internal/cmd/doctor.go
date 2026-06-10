@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/research"
-	"github.com/shion1305/firm-analysis-mcp/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/research"
+	"github.com/shion1305/fde-knowledge-engine/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -67,8 +67,8 @@ func runDoctor(cmd *cobra.Command, skipLive bool) error {
 	defer os.Remove(tmpDB + "-wal")
 	defer os.Remove(tmpDB + "-shm")
 
-	prompt := `You are connected to an MCP server named "firm-analysis". Call upsert_company ` +
-		`exactly once with name="firm-analysis doctor probe", prefecture="東京都", ` +
+	prompt := `You are connected to an MCP server named "fde-knowledge-engine". Call upsert_company ` +
+		`exactly once with name="fde-knowledge-engine doctor probe", prefecture="東京都", ` +
 		`identity_confidence=0.95, industry_group="other". Then stop. Do NOT do web research ` +
 		`and do NOT call any other tool.`
 

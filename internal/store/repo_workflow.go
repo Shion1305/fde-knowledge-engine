@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 // ActiveWorkflowTypes returns the active reference-table codes (handler uses

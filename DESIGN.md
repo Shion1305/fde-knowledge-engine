@@ -1,4 +1,4 @@
-# firm-analysis-mcp — 設計書 (DESIGN.md)
+# fde-knowledge-engine-mcp — 設計書 (DESIGN.md)
 
 > AIで営業先企業をリサーチし、業務ワークフローからAI改善機会を見つけ、カスタマイズした営業メール下書きを生成・蓄積する FDE 向けナレッジベース。
 
@@ -16,7 +16,7 @@
 - **D3 カスタマイズ営業メール** — `outreach_email`(下書き・バージョン管理・1current) を opportunity に紐づけて grounding
 
 ```
-firm-analysis research "<企業に関するフリーテキスト>"  [--engine claude|codex]
+fde-knowledge-engine research "<企業に関するフリーテキスト>"  [--engine claude|codex]
         │
         ▼
 ResearchRunner アダプタが agent CLI を起動 (既定 claude)。このバイナリの `serve`
@@ -24,7 +24,7 @@ MCP stdio サーバーを、ユーザー設定を触らずに配線 (codex=一�
 inline --mcp-config + --strict-mcp-config + --setting-sources "")。
         │
         ▼
-agent が `firm-analysis serve` に接続し、以下の順で MCP ツールを呼ぶ:
+agent が `fde-knowledge-engine serve` に接続し、以下の順で MCP ツールを呼ぶ:
 
   STEP 0  ORIENT(読)  find_company → get_research_brief (既存なら)
                        find_similar_companies · search_lessons · what_landed
@@ -55,7 +55,7 @@ agent が `firm-analysis serve` に接続し、以下の順で MCP ツールを�
 | DB | **SQLite** (modernc.org/sqlite, pure-Go, WAL)。repository 層で抽象化し将来 Postgres へ |
 | Migration | **pressly/goose** v3。`//go:embed` 埋め込み + 起動時オート + `migrate` サブコマンド。dialect 別ディレクトリ |
 | PK | **UUIDv7** (`uuid.NewV7()`)、Go側で採番、TEXT、時系列ソート可、移行可 |
-| 入口 | `firm-analysis research "<freetext>"` |
+| 入口 | `fde-knowledge-engine research "<freetext>"` |
 | エンジン | **ResearchRunner アダプタ**で codex / claude 切替 (`--engine`/`FIRM_ENGINE`、既定 **claude**)。新エンジンは1ファイル追加 |
 | 連携 | agent がこのバイナリの `serve` MCP サーバーに接続し直接ツールを呼んで保存 |
 | ユーザー設定 | **絶対に触らない**。`~/.codex/config.toml` も `~/.claude.json` も不変。起動時一時注入のみ。mtime スナップショットテストで証明 |
@@ -854,7 +854,7 @@ type SaveWorkflowOppsOut struct {
 ```go
 // ResearchPromptTmpl は text/template。CLI が .FreeText, .Date, ツール名を差し込む。
 const ResearchPromptTmpl = `あなたは FDE (Forward Deployed Engineering) リサーチ agent で、作業を永続化する
-MCP サーバー("firm-analysis")に接続しています。仕事: 営業先候補企業1社を分析し、3つの
+MCP サーバー("fde-knowledge-engine")に接続しています。仕事: 営業先候補企業1社を分析し、3つの
 成果物を MCP ツール経由で、以下の正確な順序で保存すること。本日は {{.Date}}。成果物を
 散文で出力しないこと; 永続する唯一の output はツールで保存したもの。
 
@@ -947,8 +947,8 @@ MCP サーバー("firm-analysis")に接続しています。仕事: 営業先候
 ```
 
 CLI が両エンジンをユーザー設定を触らず配線:
-- **claude:** `claude -p "<prompt>" --mcp-config <ephemeral.json> --strict-mcp-config --setting-sources ""`(ephemeral JSON が `firm-analysis` を `<thisBinary> serve` に向ける)
-- **codex:** `CODEX_HOME=<tmp> codex -c mcp_servers.firm-analysis.command="<thisBinary>" -c mcp_servers.firm-analysis.args='["serve"]' exec "<prompt>"`
+- **claude:** `claude -p "<prompt>" --mcp-config <ephemeral.json> --strict-mcp-config --setting-sources ""`(ephemeral JSON が `fde-knowledge-engine` を `<thisBinary> serve` に向ける)
+- **codex:** `CODEX_HOME=<tmp> codex -c mcp_servers.fde-knowledge-engine.command="<thisBinary>" -c mcp_servers.fde-knowledge-engine.args='["serve"]' exec "<prompt>"`
 
 ### §6.5 render 例(テンプレート → 送信時置換)
 
@@ -974,8 +974,8 @@ CLI が両エンジンをユーザー設定を触らず配線:
 ## 7. Go パッケージ構成と実装基盤
 
 ```
-firm-analysis-mcp/
-├── go.mod                          # module github.com/shion1305/firm-analysis-mcp (go 1.26)
+fde-knowledge-engine-mcp/
+├── go.mod                          # module github.com/shion1305/fde-knowledge-engine-mcp (go 1.26)
 ├── main.go                         # thin: cmd.Execute()
 ├── DESIGN.md                       # 本書
 ├── .gitignore                      # /data/
@@ -1029,7 +1029,7 @@ firm-analysis-mcp/
 
 | マイルストン | 内容 | 完了条件 |
 |---|---|---|
-| **M0 Scaffold** | `go mod init`、deps(go-sdk, goose/v3, modernc.org/sqlite, cobra, uuid)、main.go→cmd.Execute、root.go(global flags)、config、.gitignore | `go build ./...` 成功、`firm-analysis --help` が serve/research/migrate/doctor/log-interaction/roll-up-lessons/render-email/sender-profile/pitch-kit を表示 |
+| **M0 Scaffold** | `go mod init`、deps(go-sdk, goose/v3, modernc.org/sqlite, cobra, uuid)、main.go→cmd.Execute、root.go(global flags)、config、.gitignore | `go build ./...` 成功、`fde-knowledge-engine --help` が serve/research/migrate/doctor/log-interaction/roll-up-lessons/render-email/sender-profile/pitch-kit を表示 |
 | **M1 Migration+store** | migrations/embed.go + sqlite/00001..00009(sender_profile/pitch_kit/email 拡張含む)、store/open.go、cmd/migrate.go | `migrate up` で全テーブル/索引/トリガー/ビュー作成、`status` が version 9、再実行冪等(pitch_kit は seed なし=空) |
 | **M2 Domain+repo** | domain 型/interface/ids/errors、store の Repository 実装(RETURNING ベース supersede/versioning)、tx、scan、similarity_sql | unit test: 企業作成→ソース付き fact→supersede→analysis 2世代→workflow+opportunity+solution+evidence→email(テンプレ+placeholders+cited_facts)+grounding。検証: 空 source_url 拒否、fact 変更拒否、1 current analysis/email、企業跨ぎ grounding/citation 拒否、二段 dedup(法人番号→website_host→name+prefecture) |
 | **M3 MCP server+tools** | mcpserver/server.go(withhold オプション付)、types、tools_*、render.go。cmd/serve.go | `serve` 起動、MCP inspector が agent モードで11ツール(学習2つ + get_rendered_email を除く)、CLI モードで全ツール。round-trip: upsert_company → save_facts(空ソース拒否) → save_workflow_opportunities → save_outreach_email(空 grounding/空 cited_facts/実名ハードコード/企業跨ぎ拒否) |

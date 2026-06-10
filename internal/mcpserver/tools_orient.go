@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 func (s *Server) findCompany(ctx context.Context, _ *mcp.CallToolRequest, in FindCompanyIn) (*mcp.CallToolResult, FindCompanyOut, error) {

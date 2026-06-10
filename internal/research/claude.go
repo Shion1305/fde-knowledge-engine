@@ -51,7 +51,7 @@ func (*ClaudeRunner) Run(ctx context.Context, req RunRequest, onEvent func(Resea
 		"--setting-sources", "", // do not load user/project/local settings
 		"--output-format", "stream-json",
 		"--verbose",
-		"--allowedTools", "mcp__firm-analysis", // permit the MCP server's tools non-interactively
+		"--allowedTools", "mcp__fde-knowledge-engine", // permit the MCP server's tools non-interactively
 		"--permission-mode", "acceptEdits",
 	}
 

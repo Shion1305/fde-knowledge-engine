@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/pressly/goose/v3"
-	"github.com/shion1305/firm-analysis-mcp/internal/migrations"
+	"github.com/shion1305/fde-knowledge-engine/internal/migrations"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver registered as "sqlite"
 )

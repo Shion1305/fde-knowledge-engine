@@ -10,7 +10,7 @@ import (
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 // Options configures which tools are exposed.
@@ -34,7 +34,7 @@ func New(repo domain.Repository, opts Options) *Server {
 		repo: repo,
 		opts: opts,
 		mcp: mcp.NewServer(&mcp.Implementation{
-			Name:    "firm-analysis",
+			Name:    "fde-knowledge-engine",
 			Title:   "Firm Analysis MCP",
 			Version: "0.1.0",
 		}, nil),

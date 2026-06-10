@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/research"
-	"github.com/shion1305/firm-analysis-mcp/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/research"
+	"github.com/shion1305/fde-knowledge-engine/internal/store"
 )
 
 // TestUserConfigUntouched proves the hard constraint (DESIGN.md §1): a live
@@ -45,11 +45,11 @@ func TestUserConfigUntouched(t *testing.T) {
 
 	// Build the real binary: under `go test`, os.Executable() is the TEST binary
 	// (which has no `serve` subcommand), so the agent's MCP server would never
-	// start. Build firm-analysis into a temp path and point the agent at that.
+	// start. Build fde-knowledge-engine into a temp path and point the agent at that.
 	self := buildBinary(t)
 	dbPath := filepath.Join(t.TempDir(), "safety.db")
 	req := research.RunRequest{
-		Prompt: `You are connected to an MCP server "firm-analysis". Call upsert_company once ` +
+		Prompt: `You are connected to an MCP server "fde-knowledge-engine". Call upsert_company once ` +
 			`with name="config safety probe", prefecture="東京都", identity_confidence=0.95, ` +
 			`industry_group="other". Then stop. No web research, no other tools.`,
 		ServerCommand:  self,
@@ -87,17 +87,17 @@ func TestUserConfigUntouched(t *testing.T) {
 }
 
 // assertNoOurChanges fails if any key WE would write (mcpServers or a
-// firm-analysis entry) appeared or changed. CLI-internal cache fields are ignored.
+// fde-knowledge-engine entry) appeared or changed. CLI-internal cache fields are ignored.
 func assertNoOurChanges(t *testing.T, before, after map[string]any) {
 	t.Helper()
 	// mcpServers must be structurally identical (we never add our server here).
 	if !reflect.DeepEqual(before["mcpServers"], after["mcpServers"]) {
 		t.Errorf("~/.claude.json mcpServers changed — our ephemeral wiring leaked into user config")
 	}
-	// No top-level "firm-analysis" key anywhere.
+	// No top-level "fde-knowledge-engine" key anywhere.
 	for k := range after {
-		if k == "firm-analysis" {
-			t.Errorf("~/.claude.json gained a firm-analysis key")
+		if k == "fde-knowledge-engine" {
+			t.Errorf("~/.claude.json gained a fde-knowledge-engine key")
 		}
 	}
 	// Projects map (where per-dir MCP config would land) must be unchanged.
@@ -106,12 +106,12 @@ func assertNoOurChanges(t *testing.T, before, after map[string]any) {
 	}
 }
 
-// buildBinary compiles the firm-analysis binary into a temp path so the spawned
+// buildBinary compiles the fde-knowledge-engine binary into a temp path so the spawned
 // agent's `<binary> serve` MCP server is the real CLI, not the go-test binary.
 func buildBinary(t *testing.T) string {
 	t.Helper()
-	out := filepath.Join(t.TempDir(), "firm-analysis")
-	cmd := exec.Command("go", "build", "-o", out, "github.com/shion1305/firm-analysis-mcp")
+	out := filepath.Join(t.TempDir(), "fde-knowledge-engine")
+	cmd := exec.Command("go", "build", "-o", out, "github.com/shion1305/fde-knowledge-engine")
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("build binary: %v", err)

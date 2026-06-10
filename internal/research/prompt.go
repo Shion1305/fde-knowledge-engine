@@ -10,7 +10,7 @@ import (
 // It instructs the agent to call the MCP tools in D1→D2→D3 order and to emit
 // placeholder tokens (never real sender/recipient names) in the email.
 const ResearchPromptTmpl = `あなたは FDE (Forward Deployed Engineering) リサーチ agent で、作業を永続化する
-MCP サーバー("firm-analysis")に接続しています。仕事: 営業先候補企業1社を分析し、3つの
+MCP サーバー("fde-knowledge-engine")に接続しています。仕事: 営業先候補企業1社を分析し、3つの
 成果物を MCP ツール経由で、以下の正確な順序で保存すること。本日は {{.Date}}。成果物を
 散文で出力しないこと; 永続する唯一の output はツールで保存したもの。
 

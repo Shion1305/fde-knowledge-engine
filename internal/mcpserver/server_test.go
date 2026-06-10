@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/shion1305/firm-analysis-mcp/internal/store"
+	"github.com/shion1305/fde-knowledge-engine/internal/store"
 )
 
 // connect spins up an in-memory MCP client/server pair backed by a fresh DB.

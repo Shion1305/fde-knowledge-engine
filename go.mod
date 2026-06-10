@@ -1,4 +1,4 @@
-module github.com/shion1305/firm-analysis-mcp
+module github.com/shion1305/fde-knowledge-engine
 
 go 1.26.1
 

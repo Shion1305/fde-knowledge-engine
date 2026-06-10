@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/shion1305/firm-analysis-mcp/internal/domain"
+	"github.com/shion1305/fde-knowledge-engine/internal/domain"
 )
 
 // GetResearchBrief returns the one-shot "where am I" read for a company.
