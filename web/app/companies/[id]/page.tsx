@@ -76,6 +76,7 @@ export default async function CompanyPage({
                 ビジネスモデル: {analysis.business_model}
               </p>
             )}
+            <StructuredAnalysis structured={analysis.structured} />
           </Card>
         ) : (
           <Empty>分析はまだありません。</Empty>
@@ -177,6 +178,99 @@ export default async function CompanyPage({
           <EmailPreview companyId={company.id} />
         </Card>
       </section>
+    </div>
+  );
+}
+
+function asStringList(v: unknown): string[] {
+  return Array.isArray(v) ? v.map((x) => String(x)) : [];
+}
+
+/**
+ * StructuredAnalysis renders the analysis.structured JSONB the research agent
+ * saves (it_digital_signals / research_gaps / business_model_assessment, etc.).
+ * Known keys get friendly labels; anything else falls back to raw JSON so no
+ * saved interpretation is silently dropped.
+ */
+function StructuredAnalysis({
+  structured,
+}: {
+  structured: Record<string, unknown>;
+}) {
+  if (!structured || Object.keys(structured).length === 0) return null;
+
+  const itRaw = structured.it_digital_signals;
+  const it = itRaw && typeof itRaw === "object" ? (itRaw as Record<string, unknown>) : null;
+  const observed = it ? asStringList(it.observed_signals) : [];
+  const missing = it ? asStringList(it.missing_signals) : [];
+  const interpretation = it && typeof it.interpretation === "string" ? it.interpretation : null;
+  const gaps = asStringList(structured.research_gaps);
+
+  const handled = new Set(["it_digital_signals", "research_gaps"]);
+  const rest = Object.fromEntries(
+    Object.entries(structured).filter(([k]) => !handled.has(k)),
+  );
+
+  return (
+    <div className="mt-3 space-y-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+      {it && (
+        <div>
+          <div className="mb-1 text-xs font-medium text-neutral-500">
+            DX信号 (it_digital_signals)
+          </div>
+          {interpretation && (
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              {interpretation}
+            </p>
+          )}
+          {observed.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              <span className="text-xs text-neutral-400">観測:</span>
+              {observed.map((x) => (
+                <Badge key={x} tone="blue">
+                  {x}
+                </Badge>
+              ))}
+            </div>
+          )}
+          {missing.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              <span className="text-xs text-neutral-400">未観測:</span>
+              {missing.map((x) => (
+                <Badge key={x} tone="neutral">
+                  {x}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {gaps.length > 0 && (
+        <div>
+          <div className="mb-1 text-xs font-medium text-neutral-500">
+            未確認・追加調査 (research_gaps)
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {gaps.map((x) => (
+              <Badge key={x} tone="neutral">
+                {x}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {Object.keys(rest).length > 0 && (
+        <details className="text-xs text-neutral-500">
+          <summary className="cursor-pointer select-none">
+            その他の構造化データ
+          </summary>
+          <pre className="mt-1 overflow-x-auto rounded bg-neutral-50 p-2 text-[11px] leading-snug dark:bg-neutral-800/50">
+            {JSON.stringify(rest, null, 2)}
+          </pre>
+        </details>
+      )}
     </div>
   );
 }

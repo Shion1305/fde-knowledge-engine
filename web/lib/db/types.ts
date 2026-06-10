@@ -40,6 +40,7 @@ export interface Analysis {
   summary: string;
   business_model: string | null;
   tech_maturity: string | null;
+  structured: Record<string, unknown>;
   created_at: string;
 }
 

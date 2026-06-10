@@ -13,8 +13,8 @@ import (
 type Engine string
 
 const (
-	EngineClaude Engine = "claude" // default; installed on the dev machine
-	EngineCodex  Engine = "codex"
+	EngineClaude Engine = "claude"
+	EngineCodex  Engine = "codex" // default research engine
 )
 
 // Config holds globally-resolved settings shared across subcommands.
@@ -32,7 +32,7 @@ type Config struct {
 func Defaults() Config {
 	c := Config{
 		DatabaseURL: envOr("DATABASE_URL", rootEnv("DATABASE_URL")),
-		Engine:      Engine(envOr("FIRM_ENGINE", string(EngineClaude))),
+		Engine:      Engine(envOr("FIRM_ENGINE", string(EngineCodex))),
 		LogLevel:    envOr("FIRM_LOG_LEVEL", "info"),
 	}
 	return c

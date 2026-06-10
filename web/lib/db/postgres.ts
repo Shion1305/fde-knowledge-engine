@@ -93,7 +93,7 @@ export class PostgresDataSource implements DataSource {
 
     const [analysisRow] = await this.q<Record<string, unknown>>(
       `SELECT id, company_id, version, is_current, summary, business_model,
-              tech_maturity, created_at
+              tech_maturity, structured, created_at
        FROM analysis WHERE company_id = $1 AND is_current = TRUE`,
       [id],
     );
@@ -400,6 +400,19 @@ function jsonArr(v: unknown): string[] {
 function s(v: unknown): string | null {
   return v == null || v === "" ? null : String(v);
 }
+function jsonObj(v: unknown): Record<string, unknown> {
+  if (v && typeof v === "object" && !Array.isArray(v))
+    return v as Record<string, unknown>;
+  if (typeof v !== "string" || v.trim() === "") return {};
+  try {
+    const parsed = JSON.parse(v);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
 function n(v: unknown): number | null {
   return v == null ? null : Number(v);
 }
@@ -447,6 +460,7 @@ function mapAnalysis(r: any): Analysis {
     summary: r.summary,
     business_model: s(r.business_model),
     tech_maturity: s(r.tech_maturity),
+    structured: jsonObj(r.structured),
     created_at: String(r.created_at),
   };
 }
