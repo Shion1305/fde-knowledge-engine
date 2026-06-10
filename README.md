@@ -1,4 +1,4 @@
-# fde-knowledge-engine-mcp
+# fde-knowledge-engine
 
 AIで営業先企業をリサーチし、業務ワークフローから **AI改善機会** を見つけ、企業ごとにカスタマイズした **営業メール下書き** を生成・蓄積する、FDE (Forward Deployed Engineering) 向けナレッジベース。
 

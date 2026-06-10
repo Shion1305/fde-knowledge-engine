@@ -1,4 +1,4 @@
-# fde-knowledge-engine-mcp — 設計書 (DESIGN.md)
+# fde-knowledge-engine — 設計書 (DESIGN.md)
 
 > AIで営業先企業をリサーチし、業務ワークフローからAI改善機会を見つけ、カスタマイズした営業メール下書きを生成・蓄積する FDE 向けナレッジベース。
 
@@ -974,8 +974,8 @@ CLI が両エンジンをユーザー設定を触らず配線:
 ## 7. Go パッケージ構成と実装基盤
 
 ```
-fde-knowledge-engine-mcp/
-├── go.mod                          # module github.com/shion1305/fde-knowledge-engine-mcp (go 1.26)
+fde-knowledge-engine/
+├── go.mod                          # module github.com/shion1305/fde-knowledge-engine (go 1.26)
 ├── main.go                         # thin: cmd.Execute()
 ├── DESIGN.md                       # 本書
 ├── .gitignore                      # /data/
