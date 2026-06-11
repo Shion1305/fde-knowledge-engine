@@ -17,6 +17,16 @@ const (
 	EngineCodex  Engine = "codex" // default research engine
 )
 
+// embeddedDatabaseURL is preloaded at build time via ldflags so a standalone
+// binary can run where no DATABASE_URL env var and no .env file exist:
+//
+//	go build -ldflags "-X 'github.com/shion1305/fde-knowledge-engine/internal/config.embeddedDatabaseURL=postgres://…'"
+//
+// (see the justfile `build` recipe). It is the default DSN; an explicit
+// DATABASE_URL env var still wins so a deploy can override it. Empty in a plain
+// `go build`, which then falls back to the env var / repo-root .env.
+var embeddedDatabaseURL string
+
 // Config holds globally-resolved settings shared across subcommands.
 type Config struct {
 	DatabaseURL string // Postgres DSN (env DATABASE_URL); supports sslnegotiation=direct
@@ -31,7 +41,11 @@ type Config struct {
 // layered on top of this in cmd/root.go.
 func Defaults() Config {
 	c := Config{
-		DatabaseURL: envOr("DATABASE_URL", rootEnv("DATABASE_URL")),
+		// Resolve order: DATABASE_URL env var > build-time embedded value >
+		// repo-root .env. The env var wins so a deploy can override the baked-in
+		// default; the embedded value lets a standalone binary run with no env
+		// and no .env.
+		DatabaseURL: firstNonEmpty(os.Getenv("DATABASE_URL"), embeddedDatabaseURL, rootEnv("DATABASE_URL")),
 		Engine:      Engine(envOr("FIRM_ENGINE", string(EngineCodex))),
 		LogLevel:    envOr("FIRM_LOG_LEVEL", "info"),
 	}
@@ -43,6 +57,16 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// firstNonEmpty returns the first non-empty string, or "" if all are empty.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // rootEnv reads a single KEY from the repo-root .env so the CLI "always defaults
