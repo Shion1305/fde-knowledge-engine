@@ -3,21 +3,31 @@
 # Multi-stage build for the Next.js web app. The only datasource is Postgres
 # (via pg, a pure-JS client), so no native toolchain is needed. The runtime
 # stage carries only the standalone server + traced node_modules.
+#
+# Package manager is pnpm (pinned via package.json "packageManager" and
+# activated by corepack), so the build is reproducible from pnpm-lock.yaml.
 
 # ---- deps: install build-resolvable deps ----
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
-COPY package.json package-lock.json* ./
-# Full install (dev deps needed to build).
-RUN npm ci
+# corepack ships with Node 22; `enable` installs the pnpm shim, which then
+# self-resolves to the exact version named in package.json "packageManager".
+RUN corepack enable
+# Copy only the manifest + lockfile + workspace config so this layer is cached
+# unless dependencies change.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Full install (dev deps needed to build); --frozen-lockfile fails if the
+# lockfile is out of sync, keeping CI builds reproducible.
+RUN pnpm install --frozen-lockfile
 
 # ---- build: compile the Next.js standalone output ----
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
+RUN corepack enable
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+RUN pnpm run build
 
 # ---- runtime: minimal image running the standalone server ----
 FROM node:22-bookworm-slim AS runner

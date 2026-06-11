@@ -1,0 +1,51 @@
+# Build the Next.js web frontend (web/) and push it to Harbor at
+# harbor.shion1305.com/shion1305/fde-knowledge-engine-web.
+#
+# All the heavy lifting — multi-arch buildx, Vault JWT login for short-lived
+# Harbor robot creds, crane push, cosign keyless signing — lives in the shared
+# composite action at Shion1305/k8s-GitOps/.github/actions/harbor-build-push.
+# This workflow is just the trigger surface (path filter on web/**) plus a thin
+# caller. This repo is under the `Shion1305` owner, which the Vault role
+# `harbor-robot-pusher` allows, so NO GitHub Secrets are needed: the run
+# exchanges its GitHub OIDC token for the robot creds at job start.
+#
+# `id-token: write` is mandatory: the composite action runs inline in this job
+# and inherits its permissions, and both the Vault JWT login and cosign keyless
+# signing mint a fresh OIDC token from the runner.
+
+name: web - build & push to harbor
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/web-image.yaml"
+  pull_request:
+    paths:
+      - "web/**"
+      - ".github/workflows/web-image.yaml"
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: web-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # REQUIRED — Vault JWT login + cosign keyless sign
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Shion1305/k8s-GitOps/.github/actions/harbor-build-push@main
+        with:
+          image: harbor.shion1305.com/shion1305/fde-knowledge-engine-web
+          # The web app and its Dockerfile live under web/.
+          context: ./web
+          # On a push to main, also move `latest` so a plain
+          # `docker pull .../fde-knowledge-engine-web` gets the newest image.
+          # PR builds (push/SHA only) intentionally do NOT touch `latest`.
+          extra-tags: ${{ github.ref == 'refs/heads/main' && 'latest' || '' }}
