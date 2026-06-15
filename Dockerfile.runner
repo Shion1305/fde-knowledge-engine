@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1
+
+# Runner image for the codex-driven research isolation environment.
+#
+# This image bundles two things the cluster needs to run one research task in a
+# throwaway K8s Job:
+#   1. the fde-knowledge-engine Go binary — it both DRIVES codex (`research`,
+#      `codex-login`) and SERVES the MCP server codex connects back to (`serve`);
+#   2. the codex CLI (native musl binary from the openai/codex release).
+#
+# It is deliberately separate from web/Dockerfile (the Next.js viz image): the
+# web Pod stays a thin reader and merely *creates* Jobs that run THIS image.
+#
+# DATABASE_URL is NOT baked in (it carries credentials): the Job receives it from
+# the existing fde-knowledge-engine-db-credentials Secret at run time. codex
+# auth (auth.json) likewise is not baked in: it lives on a persistent volume
+# mounted at CODEX_HOME (see k8s-GitOps/fde-knowledge-engine/codex-home-pvc.yaml).
+
+# ---- gobuild: compile the static Go binary ----
+FROM golang:1.26-bookworm AS gobuild
+WORKDIR /src
+# Cache modules first.
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# CGO disabled → a static binary (Postgres uses pgx/pure-Go; no native deps).
+# Built bare: DATABASE_URL is supplied at run time via env, never embedded.
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+RUN go build -trimpath -ldflags="-s -w" -o /out/fde-knowledge-engine .
+
+# ---- codex: fetch the pinned codex CLI release ----
+FROM debian:bookworm-slim AS codex
+# Pin the codex release. Bump deliberately; >=0.139 is required for the native
+# Responses web_search tool the research runner enables (internal/research/codex.go).
+ARG CODEX_VERSION=0.139.0
+ARG CODEX_TARGET=x86_64-unknown-linux-musl
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+# The release tag is `rust-v<version>`; the asset is a tar.gz containing a single
+# binary named codex-<target> which we rename to `codex`.
+RUN set -eux; \
+    url="https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${CODEX_TARGET}.tar.gz"; \
+    curl -fsSL "$url" -o /tmp/codex.tar.gz; \
+    tar -xzf /tmp/codex.tar.gz -C /tmp; \
+    install -m 0755 "/tmp/codex-${CODEX_TARGET}" /usr/local/bin/codex; \
+    rm -rf /tmp/codex*; \
+    codex --version
+
+# ---- runtime: minimal image carrying both binaries ----
+FROM debian:bookworm-slim AS runtime
+# ca-certificates: TLS to the internet (research) and to Postgres.
+# git: codex/agents sometimes shell out to git; harmless to include.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=gobuild /out/fde-knowledge-engine /usr/local/bin/fde-knowledge-engine
+COPY --from=codex /usr/local/bin/codex /usr/local/bin/codex
+
+# CODEX_HOME points at the mounted PVC in the cluster; default here keeps a
+# sensible value for local `docker run` (override with -e CODEX_HOME=...).
+ENV CODEX_HOME=/codex-home
+
+# Run as a non-root user. The PVC mount and any temp dirs must be writable by
+# this uid; the Job spec sets fsGroup so the volume is group-writable.
+RUN groupadd --system --gid 1001 runner \
+    && useradd --system --uid 1001 --gid runner --create-home runner
+USER runner
+
+# No default CMD: the Job overrides it per task, e.g.
+#   ["fde-knowledge-engine", "research", "<freetext>"]
+#   ["fde-knowledge-engine", "codex-login"]
+ENTRYPOINT ["fde-knowledge-engine"]

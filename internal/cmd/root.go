@@ -36,6 +36,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(
 		newServeCmd(),
 		newResearchCmd(),
+		newCodexLoginCmd(),
 		newMigrateCmd(),
 		newDoctorCmd(),
 		newLogInteractionCmd(),
