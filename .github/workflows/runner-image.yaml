@@ -1,0 +1,59 @@
+# Build the research runner image (Go binary + codex CLI) and push it to Harbor
+# at harbor.shion1305.com/shion1305/fde-knowledge-engine-runner.
+#
+# The runner image is what the web app launches as a per-research K8s Job: it
+# both drives codex and serves the MCP server codex connects back to. It is
+# built from the repo root (the Go source) with Dockerfile.runner — distinct
+# from the Next.js web image (web/Dockerfile, web-image.yaml).
+#
+# As with the web image, all the heavy lifting (buildx, Vault JWT login for
+# short-lived Harbor robot creds, crane push, cosign keyless signing) lives in
+# the shared composite action; this workflow is just the trigger surface plus a
+# thin caller. No GitHub Secrets are needed: the run exchanges its GitHub OIDC
+# token for the robot creds at job start. `id-token: write` is mandatory.
+
+name: runner - build & push to harbor
+
+on:
+  push:
+    branches: [main]
+    # Rebuild when the Go sources, the runner Dockerfile, or this workflow change.
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile.runner"
+      - ".github/workflows/runner-image.yaml"
+  pull_request:
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile.runner"
+      - ".github/workflows/runner-image.yaml"
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: runner-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # REQUIRED — Vault JWT login + cosign keyless sign
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Shion1305/k8s-GitOps/.github/actions/harbor-build-push@main
+        with:
+          image: harbor.shion1305.com/shion1305/fde-knowledge-engine-runner
+          # Build from the repo root (Go source) with the runner Dockerfile.
+          context: .
+          dockerfile: Dockerfile.runner
+          # The cluster nodes that hold the CODEX_HOME PVC are amd64, and the
+          # codex release we fetch is x86_64-musl; build amd64 only.
+          platforms: linux/amd64
+          # On a push to main, also move `latest`. PR builds (push/SHA only) do not.
+          extra-tags: ${{ github.ref == 'refs/heads/main' && 'latest' || '' }}

@@ -56,6 +56,29 @@ func TestCodexServerArgs(t *testing.T) {
 	}
 }
 
+func TestCodexSandboxMode(t *testing.T) {
+	// Unset → the local-CLI default.
+	t.Setenv("FDE_CODEX_SANDBOX_MODE", "")
+	if got := codexSandboxMode(); got != defaultCodexSandboxMode {
+		t.Errorf("unset: got %q, want %q", got, defaultCodexSandboxMode)
+	}
+	// The container/runner value must pass through verbatim.
+	t.Setenv("FDE_CODEX_SANDBOX_MODE", "danger-full-access")
+	if got := codexSandboxMode(); got != "danger-full-access" {
+		t.Errorf("override: got %q, want danger-full-access", got)
+	}
+	// read-only is also valid.
+	t.Setenv("FDE_CODEX_SANDBOX_MODE", "read-only")
+	if got := codexSandboxMode(); got != "read-only" {
+		t.Errorf("read-only: got %q, want read-only", got)
+	}
+	// An invalid value must fall back to the default, never reach codex.
+	t.Setenv("FDE_CODEX_SANDBOX_MODE", "bogus")
+	if got := codexSandboxMode(); got != defaultCodexSandboxMode {
+		t.Errorf("invalid: got %q, want fallback %q", got, defaultCodexSandboxMode)
+	}
+}
+
 func TestStreamClassify(t *testing.T) {
 	var events []ResearchEvent
 	on := func(e ResearchEvent) { events = append(events, e) }

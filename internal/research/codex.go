@@ -34,6 +34,28 @@ func codexResearchConfig() []string {
 	}
 }
 
+// defaultCodexSandboxMode is codex's normal sandbox: edits/commands allowed
+// within the workspace, network gated separately. Correct for local CLI use.
+const defaultCodexSandboxMode = "workspace-write"
+
+// codexSandboxMode resolves the codex sandbox mode, overridable via
+// FDE_CODEX_SANDBOX_MODE. The default (workspace-write) is right when codex runs
+// on a developer machine. In the cluster runner the JOB/CONTAINER is itself the
+// isolation boundary, and a non-privileged container usually cannot create the
+// nested OS sandbox codex wants (bwrap needs CLONE_NEWUSER/SYS_ADMIN; Landlock
+// needs kernel support), so the runner sets FDE_CODEX_SANDBOX_MODE to
+// "danger-full-access" — the value OpenAI documents for pre-isolated containers,
+// so codex does not try to build a second, failing sandbox layer. Any other
+// value falls back to the default to avoid passing codex an invalid mode.
+func codexSandboxMode() string {
+	switch v := os.Getenv("FDE_CODEX_SANDBOX_MODE"); v {
+	case "read-only", "workspace-write", "danger-full-access":
+		return v
+	default:
+		return defaultCodexSandboxMode
+	}
+}
+
 // envOr returns the env var value if set and non-empty, else fallback.
 func envOr(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -71,7 +93,7 @@ func (*CodexRunner) Run(ctx context.Context, req RunRequest, onEvent func(Resear
 	args := codexServerArgs(req.ServerCommand, serveArgs)
 	args = append(args,
 		"-c", `approval_policy="never"`,
-		"-c", `sandbox_mode="workspace-write"`,
+		"-c", fmt.Sprintf("sandbox_mode=%s", tomlString(codexSandboxMode())),
 	)
 	args = append(args, codexResearchConfig()...)
 	args = append(args,
