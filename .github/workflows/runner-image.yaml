@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   build-push:
-    runs-on: ubuntu-latest
+    runs-on: shion1305-amd
     permissions:
       contents: read
       id-token: write # REQUIRED — Vault JWT login + cosign keyless sign

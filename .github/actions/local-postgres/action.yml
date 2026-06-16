@@ -1,0 +1,60 @@
+name: Local PostgreSQL
+description: Start an ephemeral PostgreSQL on 127.0.0.1 without Docker or root, so DB jobs run on self-hosted and GitHub-hosted runners alike.
+
+inputs:
+  version:
+    description: PostgreSQL version (theseus-rs binary release).
+    default: "17.10.0"
+  database:
+    description: Database to create (besides the default "postgres").
+    default: postgres
+  username:
+    description: Superuser name.
+    default: postgres
+  password:
+    description: Superuser password.
+    default: postgres
+  port:
+    description: Port to listen on (127.0.0.1).
+    default: "5432"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PG_VERSION: ${{ inputs.version }}
+        PG_DB: ${{ inputs.database }}
+        PG_USER: ${{ inputs.username }}
+        PG_PASSWORD: ${{ inputs.password }}
+        PG_PORT: ${{ inputs.port }}
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          x86_64) target=x86_64-unknown-linux-gnu ;;
+          aarch64|arm64) target=aarch64-unknown-linux-gnu ;;
+          *) echo "unsupported arch: $(uname -m)"; exit 1 ;;
+        esac
+        root="$RUNNER_TEMP/local-postgres"
+        mkdir -p "$root/data"
+        url="https://github.com/theseus-rs/postgresql-binaries/releases/download/${PG_VERSION}/postgresql-${PG_VERSION}-${target}.tar.gz"
+        curl -fsSL "$url" | tar -xz -C "$root"
+        bin="$(dirname "$(find "$root" -type f -name initdb | head -1)")"
+        echo "$bin" >> "$GITHUB_PATH"
+        printf '%s' "$PG_PASSWORD" > "$root/pw"
+        # initdb defaults to SQL_ASCII under the runner's C locale, which makes
+        # text columns come back as bytes; force UTF8.
+        "$bin/initdb" -D "$root/data" -U "$PG_USER" \
+          --encoding=UTF8 --locale=C \
+          --auth-local=trust --auth-host=trust --pwfile="$root/pw" >/dev/null
+        "$bin/pg_ctl" -D "$root/data" -l "$root/log" \
+          -o "-p $PG_PORT -c listen_addresses=127.0.0.1" -w start
+        ready=0
+        for _ in $(seq 1 30); do
+          if "$bin/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U "$PG_USER" >/dev/null 2>&1; then ready=1; break; fi
+          sleep 1
+        done
+        [ "$ready" = 1 ] || { echo "postgres failed to start"; cat "$root/log" || true; exit 1; }
+        if [ "$PG_DB" != "postgres" ]; then
+          "$bin/createdb" -h 127.0.0.1 -p "$PG_PORT" -U "$PG_USER" "$PG_DB"
+        fi

@@ -17,26 +17,17 @@ permissions:
 jobs:
   build-test:
     name: build & test
-    runs-on: ubuntu-latest
-    # Tests run against a real Postgres (the store layer is Postgres-only). Each
-    # test isolates itself in its own schema (see internal/testsupport).
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    runs-on: shion1305-amd
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Tests run against a real Postgres (the store layer is Postgres-only;
+      # each test isolates itself in its own schema, see internal/testsupport).
+      # Start an ephemeral daemonless Postgres so this runs on self-hosted (no
+      # Docker daemon) and GitHub-hosted runners alike.
+      - name: Start PostgreSQL
+        uses: ./.github/actions/local-postgres
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -67,7 +58,7 @@ jobs:
       # detector against the Postgres service (each test in its own schema).
       - name: Test (race + coverage)
         env:
-          FIRM_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+          FIRM_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
         run: go test -race -coverprofile=coverage.out ./...
 
       - name: Upload coverage artifact
@@ -80,7 +71,7 @@ jobs:
 
   web:
     name: web build
-    runs-on: ubuntu-latest
+    runs-on: shion1305-amd
     defaults:
       run:
         working-directory: web
