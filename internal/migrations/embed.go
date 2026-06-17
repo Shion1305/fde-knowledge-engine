@@ -5,7 +5,7 @@ package migrations
 
 import "embed"
 
-// FS holds the embedded PostgreSQL migration files (00001..00009).
+// FS holds the embedded PostgreSQL migration files (00001..00010).
 //
 //go:embed postgres/*.sql
 var FS embed.FS

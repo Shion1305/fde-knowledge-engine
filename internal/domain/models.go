@@ -263,3 +263,29 @@ type PitchKit struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+// ResearchJobStatus enumerates the queue lifecycle of a research request.
+type ResearchJobStatus string
+
+const (
+	ResearchQueued     ResearchJobStatus = "queued"     // waiting; no K8s Job yet
+	ResearchDispatched ResearchJobStatus = "dispatched" // a K8s Job is running
+	ResearchSucceeded  ResearchJobStatus = "succeeded"
+	ResearchFailed     ResearchJobStatus = "failed"
+	ResearchCanceled   ResearchJobStatus = "canceled" // canceled while queued
+)
+
+// ResearchJob is one queued/running research request. Execution is serialized
+// (the codex runner mounts a ReadWriteOnce PVC), so the web app enqueues here
+// and dispatches the head of the queue when nothing is running.
+type ResearchJob struct {
+	ID           string
+	Status       ResearchJobStatus
+	FreeText     string
+	K8sJobName   string     // set when dispatched
+	Error        string     // set when failed
+	CreatedAt    time.Time  // enqueue time (FIFO key)
+	DispatchedAt *time.Time // nil until dispatched
+	FinishedAt   *time.Time // nil until terminal
+	UpdatedAt    time.Time
+}
