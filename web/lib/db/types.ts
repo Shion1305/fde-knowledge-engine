@@ -161,3 +161,32 @@ export interface CompanyFilter {
   status?: string;
   q?: string;
 }
+
+// ---- research queue (research_jobs) ----
+
+// ResearchJobStatus mirrors internal/domain ResearchJobStatus (Go). Execution is
+// serialized (the codex runner mounts a ReadWriteOnce PVC), so requests are
+// enqueued and the head of the queue is dispatched as a K8s Job when idle.
+//   queued     -> waiting; no K8s Job yet
+//   dispatched -> a K8s Job is running (k8s_job_name set)
+//   succeeded  -> the K8s Job completed successfully
+//   failed     -> the K8s Job failed (or could not be dispatched); error set
+//   canceled   -> canceled by a user while still queued
+export type ResearchJobStatus =
+  | "queued"
+  | "dispatched"
+  | "succeeded"
+  | "failed"
+  | "canceled";
+
+export interface ResearchJob {
+  id: string;
+  status: ResearchJobStatus;
+  free_text: string;
+  k8s_job_name: string | null; // set when dispatched
+  error: string | null; // set when failed
+  created_at: string; // enqueue time (FIFO key)
+  dispatched_at: string | null;
+  finished_at: string | null;
+  updated_at: string;
+}
