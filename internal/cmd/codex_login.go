@@ -143,6 +143,14 @@ func fileNonEmpty(path string) bool {
 	return err == nil && fi.Size() > 0
 }
 
+// ansiRe matches ANSI/VT escape sequences (color codes etc.). codex colorizes
+// its device-auth output, wrapping the URL and code in \x1b[..m sequences, which
+// would otherwise corrupt URL/code extraction. We strip them per line.
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+
+// stripANSI removes ANSI escape sequences from s.
+func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
+
 // urlRe matches any https URL on a line; looksLikeAuthURL then decides whether
 // it is the verification link.
 var urlRe = regexp.MustCompile(`https?://\S+`)
@@ -183,7 +191,9 @@ func (s *loginScanner) scan(r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1*1024*1024)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+		// Strip ANSI color codes first: codex wraps the URL and code in escape
+		// sequences, which would corrupt extraction and clutter the raw output.
+		line := strings.TrimSpace(stripANSI(sc.Text()))
 		if line == "" {
 			continue
 		}
