@@ -31,6 +31,30 @@ func firstPrompt(evs []codexLoginEvent) (codexLoginEvent, bool) {
 	return codexLoginEvent{}, false
 }
 
+// The real codex v0.139 device-auth output: URL and code on separate lines,
+// each wrapped in ANSI color codes. The parser must strip the escapes and emit
+// a clean prompt. (Captured from a live run.)
+func TestCodexLoginRealFormat(t *testing.T) {
+	evs := collectLogin(t,
+		"Welcome to Codex [v\x1b[90m0.139.0\x1b[0m]",
+		"Follow these steps to sign in with ChatGPT using device code authorization:",
+		"1. Open this link in your browser and sign in to your account",
+		"\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m",
+		"2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m",
+		"\x1b[94mR1LA-BWTYP\x1b[0m",
+	)
+	p, ok := firstPrompt(evs)
+	if !ok {
+		t.Fatal("expected a prompt event from the real codex format")
+	}
+	if p.URL != "https://auth.openai.com/codex/device" {
+		t.Errorf("URL = %q, want clean https://auth.openai.com/codex/device (ANSI stripped)", p.URL)
+	}
+	if p.Code != "R1LA-BWTYP" {
+		t.Errorf("code = %q, want R1LA-BWTYP", p.Code)
+	}
+}
+
 // A noisy banner line before the URL must NOT seed a bogus code: the first
 // prompt must carry the real hyphenated code, never "WARNING"/"ERROR"/etc.
 func TestCodexLoginNoStaleCode(t *testing.T) {

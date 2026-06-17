@@ -423,7 +423,10 @@ export async function jobLogs(
     // The client returns the body as a string.
     return typeof log === "string" ? log : String(log ?? "");
   } catch (err) {
-    if (isNotFound(err)) return "";
+    // 404: pod gone. 400: pod not started yet ("container is waiting to start:
+    // ContainerCreating"). Both mean "no logs yet", not a real error — the
+    // device-code poller hits the 400 case for the first few seconds.
+    if (isNotFound(err) || isBadRequest(err)) return "";
     throw err;
   }
 }
@@ -446,4 +449,17 @@ function isNotFound(err: unknown): boolean {
 
 function isConflict(err: unknown): boolean {
   return httpStatus(err) === 409;
+}
+
+// isBadRequest detects the 400 readNamespacedPodLog returns while a pod is still
+// ContainerCreating. Some client/transport paths surface the 400 only in the
+// error message body rather than as a numeric code, so we check both.
+function isBadRequest(err: unknown): boolean {
+  if (httpStatus(err) === 400) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("HTTP-Code: 400") ||
+    msg.includes("ContainerCreating") ||
+    msg.includes("waiting to start")
+  );
 }

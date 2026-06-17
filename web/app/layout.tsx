@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 
 const nav = [
   { href: "/", label: "企業一覧" },
+  { href: "/research", label: "リサーチ実行" },
   { href: "/opportunities", label: "機会スコア" },
   { href: "/lessons", label: "学習" },
 ];
